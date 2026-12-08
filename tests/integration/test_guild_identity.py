@@ -107,32 +107,3 @@ class TestNoDoubleLinks:
         stats = await run_matching(guild_db)
 
         assert stats["exact"] == 0
-
-
-@pytest.mark.parametrize(("level", "expected"), [(2, "Member"), (4, None)])
-async def test_identity_matching_holds_privileged_website_access(guild_db, level, expected):
-    async with guild_db.acquire() as conn:
-        rank_id = await conn.fetchval(
-            "INSERT INTO common.guild_ranks (name, level) VALUES ($1, $2) RETURNING id",
-            "Officer" if level == 4 else "Member",
-            level,
-        )
-        char_id = await _insert_char(conn, "Linkfixture")
-        await conn.execute(
-            "UPDATE guild_identity.wow_characters SET guild_rank_id = $1 WHERE id = $2",
-            rank_id,
-            char_id,
-        )
-        discord_id = await _insert_discord(conn, "366011", "linkfixture")
-    await run_matching(guild_db)
-    async with guild_db.acquire() as conn:
-        player = await conn.fetchrow(
-            """
-            SELECT r.name FROM guild_identity.players p
-            LEFT JOIN common.guild_ranks r ON r.id = p.guild_rank_id
-            WHERE p.discord_user_id = $1
-            """,
-            discord_id,
-        )
-    assert player is not None
-    assert player["name"] == expected

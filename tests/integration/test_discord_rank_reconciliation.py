@@ -10,6 +10,7 @@ from sv_common.guild_sync.discord_rank_reconciliation import (
     reconcile_discord_rank,
     report_discord_ranks,
 )
+from sv_common.guild_sync.mitigations import mitigate_orphan_discord
 from sv_common.guild_sync.onboarding.provisioner import AutoProvisioner
 from tests.integration.test_retail_rank_provenance import (
     GUILD,
@@ -389,3 +390,45 @@ async def test_legacy_onboarding_keeps_invites_without_granting_stored_rank(guil
     assert result["invite_code"]
     provisioner._send_invite_dm.assert_awaited_once()
     assert guild.events == []
+
+
+@pytest.mark.parametrize(("level", "expected"), [(2, "Member"), (4, None)])
+async def test_orphan_repair_holds_privileged_website_access(guild_db, level, expected):
+    async with guild_db.acquire() as conn:
+        rank_ids = await seed_ranks(conn)
+        char_id = await add_character(
+            conn, character("Linkfixture", 8300, 5 - level), rank_ids[level]
+        )
+        await conn.execute(
+            "UPDATE guild_identity.wow_characters SET guild_note = 'linkfixture' WHERE id = $1",
+            char_id,
+        )
+        discord_id = await conn.fetchval(
+            """
+            INSERT INTO guild_identity.discord_users (discord_id, username, is_present)
+            VALUES ('366011', 'linkfixture', TRUE) RETURNING id
+            """
+        )
+        issue_id = await conn.fetchval(
+            """
+            INSERT INTO guild_identity.audit_issues
+                (issue_type, discord_member_id, summary, issue_hash)
+            VALUES ('orphan_discord', $1, 'Synthetic orphan', 'orphan-fixture')
+            RETURNING id
+            """,
+            discord_id,
+        )
+    assert await mitigate_orphan_discord(
+        guild_db, {"id": issue_id, "discord_member_id": discord_id}
+    )
+    async with guild_db.acquire() as conn:
+        player = await conn.fetchrow(
+            """
+            SELECT r.name FROM guild_identity.players p
+            LEFT JOIN common.guild_ranks r ON r.id = p.guild_rank_id
+            WHERE p.discord_user_id = $1
+            """,
+            discord_id,
+        )
+    assert player is not None
+    assert player["name"] == expected

@@ -91,10 +91,9 @@ runs in report-only mode under #51.
   Reviews. Scheduled workflows only run the report.
 - The removed generic Data Quality correction and former scheduler writer
   cannot change roles. The separate Discord-to-website helper remains
-  uncalled. Identity matching and Player Manager links
-  preserve ordinary website provisioning and hold privileged changes for
-  separate review. These link paths do not provide WoW evidence for a
-  Discord change.
+  uncalled. Data Quality orphan repair and Player Manager links preserve
+  ordinary website provisioning and hold privileged changes for separate
+  review. These paths do not provide WoW evidence for a Discord change.
 - This delivery uses the configured Retail source. #170 verifies the complete
   cross-guild selection and fallback using configured Forever and Retail
   rosters.

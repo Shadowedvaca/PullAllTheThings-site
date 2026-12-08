@@ -25,7 +25,7 @@
   Initiate, Member, Veteran, and Officer (#166). Removed legacy Discord rank
   writers that could use stale data. Onboarding still prepares website
   invitations. Officers review initial Discord rank assignments and privileged
-  website ranks reached through identity matching or Player Manager links.
+  website ranks reached through Data Quality orphan repair or Player Manager links.
 
 ## Validation
 
