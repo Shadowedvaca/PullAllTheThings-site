@@ -190,6 +190,13 @@ WoW rank and each mismatch before making a manual correction. Restarting the
 app does not run rank reconciliation. Re-enable it only after issue #51 verifies
 the authoritative rank source and both promotion and demotion paths.
 
+### Diagnosing rank provenance
+
+Start with the in-game guild roster and the timestamp of the observation.
+Then compare the stored character rank, the effective website rank, and the
+observed Discord roles. See [the rank provenance reference](RANK-PROVENANCE.md)
+for the current writers, evidence to collect, and proposed rules for #51.
+
 **Putting someone on raid hiatus:** In **Admin → Player Manager**, find their card
 and check the **Hiatus** checkbox. This hides them from the public roster and the
 availability grid without deactivating their account.

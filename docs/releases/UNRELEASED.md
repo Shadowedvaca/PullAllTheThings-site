@@ -2,24 +2,32 @@
 
 ## Highlights
 
-- No work has accumulated after selection of the 0.24.5 release candidate.
+- Documented how to trace a guild rank from the WoW roster through the website
+  and into Discord during the scheduled reconciliation pause (#51, #165).
 
 ## Fixes/Changes
 
-- Later changes will be recorded here before release reconciliation.
+- Recorded current rank writers, the distinction between observations and
+  effective access, and the proposed authority and freshness rules for review.
 
 ## Validation
 
-- No later validation evidence has been recorded.
+- Traced the current source and compared it with scoped, read-only production
+  rank and audit evidence. The focused scheduler, ingestion, integrity, and
+  Discord tests passed (78 tests against isolated PostgreSQL 16). Hosted quality
+  and deployment evidence are tracked on #165 and the cumulative pull request.
 
 ## Deployment/Migrations
 
-- No later deployment or migration impact has been recorded.
+- Documentation only for #165. No migration or configuration change.
 
 ## Rollback
 
-- Reconcile the rollback plan when later work is added.
+- Revert the documentation changes if needed. Retain the scheduled rank
+  reconciliation pause while the incident remains open.
 
 ## Known Limitations
 
-- No additional limitations have been accepted after the 0.24.5 release candidate.
+- The retained snapshot cannot establish who last changed the Discord role or
+  verify the reported in-game ranks independently. The rank ingestion and
+  reconciliation changes are tracked in later children of #51.
