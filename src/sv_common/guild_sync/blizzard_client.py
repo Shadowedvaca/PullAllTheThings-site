@@ -189,6 +189,10 @@ class BlizzardClient:
         self._request_count = 0
         self._request_window_start = time.time()
 
+    @property
+    def roster_guild_key(self) -> str:
+        return f"retail:{self.region}:{self.realm_slug}:{self.guild_slug}"
+
     async def initialize(self):
         """Create HTTP client and fetch initial token."""
         self._http_client = httpx.AsyncClient(timeout=30.0)
@@ -817,7 +821,7 @@ class BlizzardClient:
         effective_rank_map = rank_map if rank_map is not None else RANK_NAME_MAP
 
         snapshot = BlizzardRoster(
-            guild=f"retail:{self.region}:{self.realm_slug}:{self.guild_slug}",
+            guild=self.roster_guild_key,
             observed_at=datetime.now(timezone.utc),
             characters=[],
         )

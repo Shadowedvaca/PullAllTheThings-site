@@ -125,9 +125,12 @@
             <td><a href="/admin/data-quality/rank-review?player_id={{ entry.player_id }}">{{ entry.player.display_name }}</a></td>
             <td>{{ details.actor }}<br>{{ rank_review_actions[entry.action] }}</td>
             <td>
+                {% if 'website' in details.before %}
                 <span class="entity-line">Website: {{ details.before.website or 'No rank' }} → {{ details.after.website or 'No rank' }}</span><br>
-                <span class="entity-line">Discord: {{ details.before.discord | join(', ') or '—' }} → {{ details.after.discord | join(', ') or '—' }}</span><br>
-                <span class="text-muted text-xs">Expected: {{ details.expected_rank or 'Unknown' }} · {{ details.expected_discord_role or 'Unknown' }}</span>
+                {% endif %}
+                <span class="entity-line">Discord: {{ (details.before.discord or []) | join(', ') or '—' }} →
+                    {{ 'Unknown' if details.after.discord is none else (details.after.discord | join(', ') or '—') }}</span><br>
+                <span class="text-muted text-xs">Expected: {% if details.expected_rank %}{{ details.expected_rank }} · {% endif %}{{ details.expected_discord_role or 'Unknown' }}</span>
             </td>
             <td><strong>{{ details.outcome }}</strong><br><span class="text-muted text-sm">{{ details.reason }}</span></td>
         </tr>

@@ -22,6 +22,10 @@ REVIEW_ACTIONS = {
     "rank_recheck": "Recheck stored evidence",
     "rank_discord_failure": "Record a Discord write failure",
 }
+AUDIT_ACTIONS = {
+    **REVIEW_ACTIONS,
+    "rank_discord_reconciliation": "Discord bot role correction",
+}
 REVIEW_REASONS = {
     "ambiguous_identity": "Confirm the character identity in Player Manager.",
     "continuity_review": "Verify guild absence and the recorded Discord roles.",
@@ -276,7 +280,7 @@ async def load_rank_reviews(
     attempts = {row.rank_guild: row for row in (await db.scalars(attempt_query)).all()}
     action_query = (
         select(PlayerActionLog)
-        .where(PlayerActionLog.action.in_(REVIEW_ACTIONS))
+        .where(PlayerActionLog.action.in_(AUDIT_ACTIONS))
         .distinct(PlayerActionLog.player_id)
         .order_by(
             PlayerActionLog.player_id,
@@ -302,7 +306,7 @@ async def load_rank_reviews(
 async def rank_review_history(db: AsyncSession) -> list[PlayerActionLog]:
     query = (
         select(PlayerActionLog)
-        .where(PlayerActionLog.action.in_(REVIEW_ACTIONS))
+        .where(PlayerActionLog.action.in_(AUDIT_ACTIONS))
         .options(selectinload(PlayerActionLog.player))
         .order_by(PlayerActionLog.created_at.desc(), PlayerActionLog.id.desc())
         .limit(200)

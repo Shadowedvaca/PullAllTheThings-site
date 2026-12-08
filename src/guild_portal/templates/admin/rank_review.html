@@ -124,7 +124,7 @@
     {% endif %}
     {% if review.last_action %}
     <p class="rank-review-last-action text-sm">
-        {{ review.last_action.details.actor }} · {{ actions[review.last_action.action] }} ·
+        {{ review.last_action.details.actor }} · {{ audit_actions[review.last_action.action] }} ·
         {{ review.last_action.details.outcome }} · {{ stamp(review.last_action.created_at) }}
         <br><span class="text-muted">{{ review.last_action.details.reason }}</span>
     </p>

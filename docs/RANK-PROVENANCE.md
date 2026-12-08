@@ -1,9 +1,9 @@
 # Guild rank provenance
 
-This reference records the approved #165 Retail rank rules and the #168 and
-#169 implementation. Use [Rank Review](OPERATIONS.md#reviewing-rank-discrepancies)
+This reference records the approved #165 Retail rank rules and the #168,
+#169, and #166 implementation. Use [Rank Review](OPERATIONS.md#reviewing-rank-discrepancies)
 for discrepancies across all ranks. Scheduled Discord role reconciliation
-remains paused under #51 and #166 owns its implementation.
+runs in report-only mode under #51.
 
 ## Current rank paths
 
@@ -11,10 +11,10 @@ remains paused under #51 and #166 owns its implementation.
 | --- | --- |
 | Blizzard roster import | Records character membership, raw and mapped rank, source guild, observation time, and import time. It uses a unique configured mapping across `common.guild_ranks.wow_rank_index` and `common.rank_wow_mapping`. Missing or conflicting mappings leave the character's mapped rank unknown and hold the website decision. |
 | GuildSync and companion upload | The addon exports the rank and export time. The watcher sends rank fields but omits the export time. The API returns the received count before asynchronous processing finishes. The database import matches rows by character name and updates notes and the processing timestamp. |
-| Scheduled Discord import and member events | Update observed Discord role and presence fields. The scheduled Blizzard and Discord paths still run mismatch reporting. The separate `sync_discord_roles()` implementation can copy Discord rank to the website. The current repository has no production caller for it. |
+| Scheduled Discord import and member events | Update observed Discord role and presence fields. The scheduled Blizzard and Discord paths report proposed swaps and held counts without role writes. The separate `sync_discord_roles()` implementation can copy Discord rank to the website. The current repository has no production caller for it. |
 | Data Quality | Rank Review compares recorded character, website, and Discord ranks and retains held decisions and failures. Historical role mismatch alerts remain visible. Rank mismatches are reviewed through the dedicated screen during the pause. |
 | Player Manager, matching, and setup | Linking or transferring a character can recalculate website rank using stored character ranks or tracked Discord state. Identity matching and orphan mitigation can initialize ranks on player creation. Explicit admin rank overrides and first-run provisioning are separate rank writers. |
-| Onboarding | Provisioning can assign a Discord role based on a linked character rank. The onboarding deadline job and command or conversation flows can still reach provisioning during the scheduler pause. |
+| Onboarding | Commands, conversations, and deadline jobs prepare website invites without assigning a Discord role. An officer reviews initial assignments in Discord. |
 
 ## Approved rank authority and freshness
 
@@ -73,6 +73,31 @@ remains paused under #51 and #166 owns its implementation.
   a continuity recommendation while website
   access is preserved. GuildSync remains a notes import until its rank
   provenance can be verified, and this importer makes no Discord role changes.
+
+## Discord reconciliation evidence
+
+- The report-only pass rechecks the accepted snapshot, current links, raw rank
+  mapping, and the tracked role from the configured Discord server. The sync
+  logs contain aggregate outcomes. Rank Review shows the underlying discrepancy.
+- The correction path requires the existing role and proposed role to be
+  uniquely mapped by ID, assignable by the bot, and part of the approved
+  Initiate, Member, Veteran, and Officer set. The path fetches the member
+  before writing and verifies the result with a fresh read. It modifies only
+  the two rank roles and retains unrelated roles.
+- A partial response includes the roles subsequently observed, or marks the
+  outcome unknown when verification fails. Two tracked roles require officer
+  review. A fresh read of a member already holding the target makes a repeat
+  attempt a no-op. The bot records attempted changes in Audit Log → Rank
+  Reviews. Scheduled workflows only run the report.
+- The removed generic Data Quality correction and former scheduler writer
+  cannot change roles. The separate Discord-to-website helper remains
+  uncalled. Identity matching and Player Manager links
+  preserve ordinary website provisioning and hold privileged changes for
+  separate review. These link paths do not provide WoW evidence for a
+  Discord change.
+- This delivery uses the configured Retail source. #170 verifies the complete
+  cross-guild selection and fallback using configured Forever and Retail
+  rosters.
 
 ## Incident evidence boundaries
 

@@ -72,13 +72,23 @@ async def _has_identity_conflict(
     return False
 
 
+def privileged_website_rank_level() -> int:
+    from guild_portal.config import get_settings
+
+    return min(4, get_settings().jwt_privileged_rank_level)
+
+
+async def lock_rank_roster(conn: asyncpg.Connection) -> None:
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('guild_identity'), hashtext('retail_rank_roster'))"
+    )
+
+
 async def record_roster_attempt(
     conn: asyncpg.Connection, roster: BlizzardRoster, log_id: int
 ) -> str | None:
     # Match the single configured Retail writer and serialize overlapping imports.
-    await conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtext('guild_identity'), hashtext('retail_rank_roster'))"
-    )
+    await lock_rank_roster(conn)
     now = datetime.now(timezone.utc)
     latest = await conn.fetchval(
         """
@@ -137,8 +147,8 @@ def is_verified_rank_link(source: str, confidence: str) -> bool:
     )
 
 
-def _wow_candidate(
-    characters: list[asyncpg.Record], roster: BlizzardRoster
+def wow_candidate(
+    characters: list[asyncpg.Record], guild: str, observed_at: datetime
 ) -> tuple[asyncpg.Record | None, str | None]:
     current = []
     for char in characters:
@@ -146,10 +156,7 @@ def _wow_candidate(
             continue
         if not is_verified_rank_link(char["link_source"], char["confidence"]):
             return None, "unverified_link"
-        if (
-            char["observed_at"] != roster.observed_at.isoformat()
-            or char["guild"] != roster.guild
-        ):
+        if char["observed_at"] != observed_at.isoformat() or char["guild"] != guild:
             return None, "stale_character"
         if char["rank_level"] is None:
             return None, "unmapped_or_conflicting_rank"
@@ -164,6 +171,31 @@ def _wow_candidate(
     ):
         return None, "unverified_absence"
     return None, None
+
+
+async def load_rank_links(
+    conn: asyncpg.Connection, player_ids: list[int], *, lock: bool
+):
+    links = await conn.fetch(
+        """
+        SELECT pc.player_id, pc.character_id, pc.link_source, pc.confidence,
+               c.in_guild, c.removed_at, c.guild_rank_id,
+               c.wow_rank_observation->>'observed_at' AS observed_at,
+               c.wow_rank_observation->>'guild' AS guild,
+               (c.wow_rank_observation->>'raw_rank')::integer AS raw_rank,
+               r.level AS rank_level
+        FROM guild_identity.player_characters pc
+        JOIN guild_identity.wow_characters c ON c.id = pc.character_id
+        LEFT JOIN common.guild_ranks r ON r.id = c.guild_rank_id
+        WHERE pc.player_id = ANY($1::integer[])
+        """
+        + (" FOR SHARE OF pc" if lock else ""),
+        player_ids,
+    )
+    by_player = defaultdict(list)
+    for link in links:
+        by_player[link["player_id"]].append(link)
+    return by_player
 
 
 async def record_website_ranks(
@@ -186,24 +218,9 @@ async def record_website_ranks(
         FOR UPDATE OF p
         """
     )
-    links = await conn.fetch(
-        """
-        SELECT pc.player_id, pc.character_id, pc.link_source, pc.confidence,
-               c.in_guild, c.removed_at, c.guild_rank_id,
-               c.wow_rank_observation->>'observed_at' AS observed_at,
-               c.wow_rank_observation->>'guild' AS guild,
-               r.level AS rank_level
-        FROM guild_identity.player_characters pc
-        JOIN guild_identity.wow_characters c ON c.id = pc.character_id
-        LEFT JOIN common.guild_ranks r ON r.id = c.guild_rank_id
-        WHERE pc.player_id = ANY($1::integer[])
-        FOR SHARE OF pc
-        """,
-        [player["id"] for player in players],
+    by_player = await load_rank_links(
+        conn, [player["id"] for player in players], lock=True
     )
-    by_player = defaultdict(list)
-    for link in links:
-        by_player[link["player_id"]].append(link)
     guild_ranks = {
         row["name"].casefold(): row
         for row in await conn.fetch("SELECT id, name, level FROM common.guild_ranks")
@@ -216,7 +233,7 @@ async def record_website_ranks(
 
     for player in players:
         characters = by_player[player["id"]]
-        candidate, hold = _wow_candidate(characters, roster)
+        candidate, hold = wow_candidate(characters, roster.guild, roster.observed_at)
         rank_id = candidate["guild_rank_id"] if candidate else None
         rank_level = candidate["rank_level"] if candidate else None
         winner = candidate["character_id"] if candidate else None

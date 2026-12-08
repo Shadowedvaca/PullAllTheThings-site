@@ -194,7 +194,7 @@ writes only after the remaining #51 approval and validation gates.
 Start with the in-game guild roster and the timestamp of the observation.
 Then compare the stored character rank, the effective website rank, and the
 observed Discord roles. See [the rank provenance reference](RANK-PROVENANCE.md)
-for the current writers, evidence to collect, and proposed rules for #51.
+for the current writers, evidence to collect, and approved rules for #51.
 
 ### Reviewing rank discrepancies
 
@@ -244,8 +244,10 @@ flowchart TD
   another in that set and preserves unrelated roles. Missing or multiple
   tracked roles, Guild Leader changes, overrides, and unresolved evidence
   require human review. Privileged website changes retain their separate
-  review requirement. Verify the roles after every permitted write and
-  record failures or partial results for review. Scheduled restoration still
+  review requirement. Both sync jobs log report-only counts. Onboarding
+  continues to send website invitations, and officers review initial Discord
+  rank assignments. A correction verifies the roles after each attempted
+  exchange and records failures and partial results for review. Scheduled restoration still
   requires the reviewed policy, non-production evidence, and the #51 promotion
   gates.
 

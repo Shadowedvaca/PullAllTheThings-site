@@ -75,8 +75,8 @@ async def create_player(conn, rank_id, *, user_id=None, source="wow_character"):
     )
 
 
-async def ingest(pool, characters, *, when=None, hold=None):
-    roster = BlizzardRoster(GUILD, when or datetime.now(timezone.utc), characters, hold)
+async def ingest(pool, characters, *, when=None, hold=None, guild=GUILD):
+    roster = BlizzardRoster(guild, when or datetime.now(timezone.utc), characters, hold)
     async with SyncLogEntry(pool, "blizzard_api") as log:
         stats = await sync_blizzard_roster(
             pool, roster.characters, roster=roster, rank_log_id=log.log_id

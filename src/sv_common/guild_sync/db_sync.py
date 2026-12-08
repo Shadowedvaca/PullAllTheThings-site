@@ -14,6 +14,7 @@ from .retail_ranks import (
     character_observation,
     load_rank_mapping,
     record_roster_attempt,
+    privileged_website_rank_level,
     record_website_ranks,
 )
 
@@ -248,11 +249,7 @@ async def sync_blizzard_roster(
                     stats["removed"] += 1
 
             if roster is not None:
-                from guild_portal.config import get_settings
-
-                await record_website_ranks(
-                    conn, roster, now, min(4, get_settings().jwt_privileged_rank_level)
-                )
+                await record_website_ranks(conn, roster, now, privileged_website_rank_level())
 
     logger.info(
         "Blizzard sync stats: %d found, %d updated, %d new, %d removed",

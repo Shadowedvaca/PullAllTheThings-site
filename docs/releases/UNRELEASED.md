@@ -21,6 +21,12 @@
 - The synthetic recovery check verifies its backup manifest against the
   application image’s Alembic head for the candidate under test.
 
+- Added report-only Discord reconciliation and a verified role swap for
+  Initiate, Member, Veteran, and Officer (#166). Removed legacy Discord rank
+  writers that could use stale data. Onboarding still prepares website
+  invitations. Officers review initial Discord rank assignments and privileged
+  website ranks reached through identity matching or Player Manager links.
+
 ## Validation
 
 - Traced the current source and compared it with scoped, read-only production
@@ -34,6 +40,10 @@
 - For #169, 64 focused audit and rank tests passed on isolated PostgreSQL 16.
   Four Chromium journeys passed, including review of a routine discrepancy
   and recording a decision without a role change.
+- For #166, the report-only comparison precedes simulated writes against
+  isolated PostgreSQL 16 and a controlled Discord client. Evidence includes
+  routine and Officer role exchanges, stale and conflicting inputs, unrelated
+  roles, retries, partial failures, and an unknown result in Audit Log.
 
 ## Deployment/Migrations
 
@@ -43,6 +53,9 @@
   reconciliation remains paused.
 - #169 uses the existing player action log for review records. It adds no schema
   or provider configuration changes.
+
+- #166 requires no migration or new configuration. Reconciliation uses the
+  existing guild and rank role mappings, and scheduled jobs run report-only.
 
 ## Rollback
 
@@ -55,4 +68,5 @@
 
 - The retained snapshot cannot establish who last changed the Discord role or
   verify the reported in-game ranks independently. The rank ingestion and
-  reconciliation changes are tracked in later children of #51.
+  reconciliation changes use verified observations. The complete configurable
+  Forever and Retail flow is tracked in #170.

@@ -2,6 +2,7 @@ import pytest
 from datetime import datetime, timedelta, timezone
 
 from guild_portal.deps import COOKIE_NAME
+from guild_portal.pages.admin_pages import _compute_best_rank
 from guild_portal.services.rank_audit import (
     load_rank_reviews,
     rank_review_history,
@@ -257,3 +258,16 @@ async def test_rank_review_page_and_history_require_authorized_actor(
     assert (await load_rank_reviews(db_session, player.id))[
         0
     ].website_rank == "Initiate"
+
+
+@pytest.mark.parametrize(("website_level", "alt_level"), [(2, 4), (4, 2)])
+async def test_player_manager_links_do_not_change_privileged_website_rank(
+    db_session, website_level, alt_level
+):
+    player, _, _, _ = await seed_case(
+        db_session,
+        website_level=website_level,
+        alt_ranks=[(alt_level, RETAIL)],
+    )
+
+    assert await _compute_best_rank(db_session, player.id) == (None, None)
