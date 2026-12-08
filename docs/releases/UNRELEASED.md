@@ -14,6 +14,8 @@
 - Retail imports now record verified character rank observations separately
   from website rank decisions and update routine website ranks from a fresh
   roster (#168). Unverified observations and privileged changes hold for review.
+- The synthetic recovery check verifies its backup manifest against the
+  application image’s Alembic head for the candidate under test.
 
 ## Validation
 
@@ -21,8 +23,9 @@
   rank and audit evidence. The focused scheduler, ingestion, integrity, and
   Discord tests passed (78 tests against isolated PostgreSQL 16). Hosted quality
   and deployment evidence are tracked on #165 and the cumulative pull request.
-- For #168, 53 focused synthetic provider, PostgreSQL and authorization tests
-  and three Chromium journeys passed locally. Migration 0189 upgraded,
+- For #168, 58 focused synthetic provider, PostgreSQL and authorization tests
+  passed locally, including discrepancy evidence across all five configured
+  fixture ranks. Three Chromium journeys passed. Migration 0189 upgraded,
   downgraded to 0188, and re-upgraded on isolated PostgreSQL 16.
 
 ## Deployment/Migrations

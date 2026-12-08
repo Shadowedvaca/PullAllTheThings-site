@@ -26,7 +26,8 @@ async def seed_ranks(conn):
     rows = await conn.fetch(
         """
         INSERT INTO common.guild_ranks (name, level, wow_rank_index)
-        VALUES ('Initiate', 1, 4), ('Member', 2, 3), ('Veteran', 3, 2), ('Officer', 4, 1)
+        VALUES ('Initiate', 1, 4), ('Member', 2, 3), ('Veteran', 3, 2),
+               ('Officer', 4, 1), ('Guild Leader', 5, 0)
         RETURNING id, level
         """
     )
@@ -333,3 +334,52 @@ async def test_verified_absence_records_discord_continuity_without_changing_acce
         assert decision["reason"] == reason
         assert decision["candidate_rank_id"] == ranks.get(proposed_level)
         assert decision["effective_rank_id"] == row["guild_rank_id"] == ranks[2]
+
+
+@pytest.mark.parametrize("person_level", [1, 2, 3, 4, 5])
+async def test_discrepancy_evidence_covers_each_website_rank(guild_db, person_level):
+    website_level = 3 if person_level == 2 else 2
+    roster = [
+        character(f"Fixturetoon{level}", 9000 + level, 5 - level)
+        for level in range(1, person_level + 1)
+    ]
+    async with guild_db.acquire() as conn:
+        ranks = await seed_ranks(conn)
+        player = await create_player(conn, ranks[website_level])
+        for observed in roster:
+            await link(
+                conn, player, await add_character(conn, observed, ranks[website_level])
+            )
+
+    await ingest(guild_db, roster)
+    async with guild_db.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT wow_rank_decision FROM guild_identity.players WHERE id = $1",
+            player,
+        )
+        decision = json.loads(row["wow_rank_decision"])
+        assert decision["candidate_rank_id"] == ranks[person_level]
+        assert decision["previous_rank_id"] == ranks[website_level]
+        if person_level < 4:
+            assert decision["effective_rank_id"] == ranks[person_level]
+            assert decision["outcome"] == "applied"
+        else:
+            assert decision["effective_rank_id"] == ranks[website_level]
+            assert decision["reason"] == "privileged_review"
+
+        rows = await conn.fetch(
+            """
+            SELECT wc.id, wc.guild_rank_id, wc.wow_rank_observation
+            FROM guild_identity.player_characters pc
+            JOIN guild_identity.wow_characters wc ON wc.id = pc.character_id
+            WHERE pc.player_id = $1 ORDER BY wc.blizzard_character_id
+            """,
+            player,
+        )
+        assert decision["winning_character_id"] == rows[-1]["id"]
+        assert [row["guild_rank_id"] for row in rows] == [
+            ranks[level] for level in range(1, person_level + 1)
+        ]
+        assert [
+            json.loads(row["wow_rank_observation"])["raw_rank"] for row in rows
+        ] == [5 - level for level in range(1, person_level + 1)]

@@ -56,6 +56,11 @@ implementation. Scheduled Discord role reconciliation remains paused under #51.
   effective website ranks, and why the website rank changed or was held.
   These fields are populated by the next accepted observation. Legacy rows
   start without provenance.
+- Compare observed and expected ranks across every configured rank. Include
+  each linked character whose observed rank differs from the person’s resolved
+  rank, and discrepancies between the expected rank, effective website rank,
+  and observed Discord roles. Apply the privileged review rule to changes in
+  access while retaining lower-rank discrepancies in the audit and tests.
 - The importer uses Battle.net ownership or an officer-confirmed link.
   A fresh routine website rank change revokes existing sessions so the next
   login starts with current permissions. Officers' explicit rank changes are
