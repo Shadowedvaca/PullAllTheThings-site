@@ -9,6 +9,8 @@
 
 - Recorded current rank writers, the distinction between observations and
   effective access, and the proposed authority and freshness rules for review.
+- Pinned the pull-request recovery rehearsal to PostgreSQL 16 client tools
+  matching its database service after the hosted runner changed.
 
 ## Validation
 
@@ -19,11 +21,11 @@
 
 ## Deployment/Migrations
 
-- Documentation only for #165. No migration or configuration change.
+- #165 changes documentation and pull-request validation. No application or migration change.
 
 ## Rollback
 
-- Revert the documentation changes if needed. Retain the scheduled rank
+- Revert the documentation or CI changes if needed. Retain the scheduled rank
   reconciliation pause while the incident remains open.
 
 ## Known Limitations

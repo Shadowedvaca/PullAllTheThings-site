@@ -26,6 +26,8 @@ PostgreSQL-backed integration tests, a platform regression suite, and a Playwrig
 browser suite. Tests that explicitly require PostgreSQL may skip locally when no
 isolated database is available; they must execute in PR CI.
 
+PR CI runs the recovery rehearsal on Ubuntu 24.04 and verifies PostgreSQL 16
+`pg_dump` and `pg_restore` before using them against the PostgreSQL 16 service.
 Recovery rehearsal uses only synthetic CI data. Restore targets must use the
 bounded `patt_recovery_` database namespace. The retained custom archive and
 stable fingerprint prove only the exact migration and restore path exercised by
