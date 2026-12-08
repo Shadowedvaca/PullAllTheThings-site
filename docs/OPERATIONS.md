@@ -237,13 +237,17 @@ flowchart TD
   successive rechecks until newer evidence confirms the outcome. **Audit Log
   → Rank Reviews** records the reviewer, action, previous and current observed
   roles, and verification result.
-- **Proposed scheduled Discord policy** for #166 requires Mike’s approval
-  before restoration. Eligible corrections are changes between one existing
-  mapped nonprivileged guild role and another, from a current, complete and
-  unambiguous observation. Missing or multiple tracked roles, overrides,
-  unresolved evidence, and any privileged change remain human decisions.
-  Verify the roles after every permitted write and record failures or partial
-  results for review.
+- **Scheduled Discord policy for #166** includes Initiate, Member, Veteran,
+  and Officer in the managed correction set. A current, complete, unambiguous
+  WoW observation of a player promoted to Officer can authorize the matching
+  Discord role. The automated path exchanges one existing tracked role for
+  another in that set and preserves unrelated roles. Missing or multiple
+  tracked roles, Guild Leader changes, overrides, and unresolved evidence
+  require human review. Privileged website changes retain their separate
+  review requirement. Verify the roles after every permitted write and
+  record failures or partial results for review. Scheduled restoration still
+  requires the reviewed policy, non-production evidence, and the #51 promotion
+  gates.
 
 **Putting someone on raid hiatus:** In **Admin → Player Manager**, find their card
 and check the **Hiatus** checkbox. This hides them from the public roster and the

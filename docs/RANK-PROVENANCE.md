@@ -39,9 +39,11 @@ remains paused under #51 and #166 owns its implementation.
 4. With verified absence from every applicable WoW guild, use the highest
    mapped Discord rank already held for continuity. An unresolved WoW source
    requires review. Preserve explicit website rank overrides and keep
-   privileged changes and unresolved cases for authorized human review.
-   Discord reconciliation uses the resolved rank as its target and preserves
-   unrelated roles. Officers apply in-game corrections in WoW.
+   privileged website changes for authorized human review. Discord uses the
+   resolved rank as its target and preserves unrelated roles. Its managed
+   correction set includes verified Officer promotions under the
+   [#166 policy](OPERATIONS.md#reviewing-rank-discrepancies). Officers apply
+   in-game corrections in WoW.
 
 ## Retail import evidence
 
@@ -60,14 +62,15 @@ remains paused under #51 and #166 owns its implementation.
 - Compare observed and expected ranks across every configured rank. Include
   each linked character whose observed rank differs from the person’s resolved
   rank, and discrepancies between the expected rank, effective website rank,
-  and observed Discord roles. Apply the privileged review rule to changes in
-  access while retaining lower-rank discrepancies in the audit and tests.
+  and observed Discord roles. Apply the access policy for each system while
+  retaining discrepancies from every rank in the audit and tests.
 - The importer uses Battle.net ownership or an officer-confirmed link.
   A fresh routine website rank change revokes existing sessions so the next
   login starts with current permissions. Officers' explicit rank changes are
-  recorded as manual overrides unless another source is specified. Officer-level
-  changes and explicit overrides hold for review. After verified absence, a currently observed
-  mapped Discord flag can supply a continuity recommendation while website
+  recorded as manual overrides unless another source is specified.
+  Officer-level website changes and explicit overrides hold for review.
+  After verified absence, a currently observed mapped Discord flag can supply
+  a continuity recommendation while website
   access is preserved. GuildSync remains a notes import until its rank
   provenance can be verified, and this importer makes no Discord role changes.
 

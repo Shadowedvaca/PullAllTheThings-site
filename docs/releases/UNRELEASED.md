@@ -16,7 +16,8 @@
   roster (#168). Unverified observations and privileged changes hold for review.
 - Added Rank Review and Audit Log history for discrepancies across every rank
   (#169), including tracked Discord roles, linked characters, and review
-  outcomes. Generic Discord rank corrections remain paused.
+  outcomes. Documented that verified in-game Officer promotions are eligible
+  for the #166 Discord reconciliation policy. Generic corrections remain paused.
 - The synthetic recovery check verifies its backup manifest against the
   application image’s Alembic head for the candidate under test.
 
