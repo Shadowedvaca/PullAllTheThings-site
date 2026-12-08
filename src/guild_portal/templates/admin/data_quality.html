@@ -487,16 +487,15 @@
             OAuth verification coverage and operational issue detection.
         </p>
     </div>
-    {% if pool_available %}
     <div class="dq-header-actions">
+        {% if pool_available %}
         <button class="btn btn-secondary btn-sm" onclick="runScanAll(this)">
             Run Full Scan
         </button>
-        <a href="/admin/audit-log" class="btn btn-secondary btn-sm">
-            Audit Log &rarr;
-        </a>
+        {% endif %}
+        <a href="/admin/data-quality/rank-review" class="btn btn-secondary btn-sm">Rank Review</a>
+        <a href="/admin/audit-log" class="btn btn-secondary btn-sm">Audit Log &rarr;</a>
     </div>
-    {% endif %}
 </div>
 
 {% if not pool_available %}

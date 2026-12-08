@@ -9,7 +9,14 @@ from datetime import datetime, timezone
 
 import asyncpg
 
-from .blizzard_client import CharacterProfileData
+from .blizzard_client import BlizzardRoster, CharacterProfileData
+from .retail_ranks import (
+    character_observation,
+    load_rank_mapping,
+    record_roster_attempt,
+    privileged_website_rank_level,
+    record_website_ranks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,14 +32,20 @@ async def _build_rank_index_map(conn: asyncpg.Connection) -> dict[int, int]:
 async def sync_blizzard_roster(
     pool: asyncpg.Pool,
     characters: list[CharacterProfileData],
+    *,
+    roster: BlizzardRoster | None = None,
+    rank_log_id: int | None = None,
 ) -> dict:
     """Sync a full Blizzard API roster pull into the database.
 
     Returns stats dict: {found, updated, new, removed}
     """
-    now = datetime.now(timezone.utc)
-    stats = {"found": len(characters), "updated": 0, "new": 0, "removed": 0}
+    if roster is not None:
+        if rank_log_id is None:
+            raise ValueError("Retail rank ingestion requires a sync log entry")
+        characters = roster.characters
 
+    stats = {"found": len(characters), "updated": 0, "new": 0, "removed": 0}
     current_keys = set()
     for char in characters:
         current_keys.add((char.character_name.lower(), char.realm_slug.lower()))
@@ -40,9 +53,17 @@ async def sync_blizzard_roster(
     async with pool.acquire() as conn:
         async with conn.transaction():
 
-            # Build WoW rank index → guild_rank_id map from DB (replaces RANK_NAME_MAP)
-            rank_index_map = await _build_rank_index_map(conn)
+            if roster is not None:
+                reason = await record_roster_attempt(conn, roster, rank_log_id)
+                if reason:
+                    return {**stats, "rank_held": reason}
+                mapping = await load_rank_mapping(conn)
+                rank_index_map = {index: rank["id"] for index, rank in mapping.items()}
+            else:
+                rank_index_map = await _build_rank_index_map(conn)
+                mapping = {}
 
+            now = datetime.now(timezone.utc)
             for char in characters:
                 # --- Resolve existing row: stable ID first, name+realm fallback ---
                 existing = None
@@ -85,10 +106,15 @@ async def sync_blizzard_roster(
                     spec_id = spec_row["id"] if spec_row else None
 
                 guild_rank_id = rank_index_map.get(char.guild_rank)
+                observation = (
+                    character_observation(roster, char.guild_rank, mapping.get(char.guild_rank), now)
+                    if roster is not None
+                    else None
+                )
                 if guild_rank_id is None and char.guild_rank is not None:
                     logger.warning(
                         "No guild_rank mapping for WoW rank index %d — "
-                        "set wow_rank_index on the matching rank in Reference Tables",
+                        "review the rank mapping in Reference Tables",
                         char.guild_rank,
                     )
 
@@ -124,6 +150,8 @@ async def sync_blizzard_roster(
                             char.character_name.lower(), char.realm_slug.lower(), existing["id"],
                         )
                         if conflict:
+                            if roster is not None:
+                                raise RuntimeError("Character identity changed during Retail rank import")
                             change_type = "rename" if target_name_changed else "realm transfer"
                             if conflict["removed_at"] is not None:
                                 logger.info(
@@ -156,7 +184,8 @@ async def sync_blizzard_roster(
                             blizzard_last_sync = $11,
                             removed_at = NULL,
                             in_guild = TRUE,
-                            realm_name = $12
+                            realm_name = $12,
+                            wow_rank_observation = COALESCE($13::jsonb, wow_rank_observation)
                            WHERE id = $1""",
                         existing["id"],
                         char.character_name,
@@ -170,6 +199,7 @@ async def sync_blizzard_roster(
                         char.last_login_timestamp,
                         now,
                         char.realm_name,
+                        observation,
                     )
 
                     if existing["removed_at"] is not None:
@@ -183,12 +213,12 @@ async def sync_blizzard_roster(
                         """INSERT INTO guild_identity.wow_characters
                            (character_name, realm_slug, realm_name, blizzard_character_id,
                             class_id, active_spec_id, level, item_level, guild_rank_id,
-                            last_login_timestamp, blizzard_last_sync, in_guild)
-                           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE)""",
+                            last_login_timestamp, blizzard_last_sync, in_guild, wow_rank_observation)
+                           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, $12::jsonb)""",
                         char.character_name, char.realm_slug, char.realm_name,
                         char.blizzard_character_id,
                         class_id, spec_id, char.level, char.item_level,
-                        guild_rank_id, char.last_login_timestamp, now,
+                        guild_rank_id, char.last_login_timestamp, now, observation,
                     )
                     logger.info(
                         "New guild member detected: %s (%s)",
@@ -217,6 +247,9 @@ async def sync_blizzard_roster(
                     )
                     logger.info("Character %s has left the guild", row["character_name"])
                     stats["removed"] += 1
+
+            if roster is not None:
+                await record_website_ranks(conn, roster, now, privileged_website_rank_level())
 
     logger.info(
         "Blizzard sync stats: %d found, %d updated, %d new, %d removed",

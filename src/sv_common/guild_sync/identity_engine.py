@@ -36,8 +36,27 @@ from typing import Optional
 
 import asyncpg
 from .integrity_checker import upsert_note_alias
+from .retail_ranks import privileged_website_rank_level
 
 logger = logging.getLogger(__name__)
+
+
+async def initial_website_rank(conn: asyncpg.Connection, characters: list) -> int | None:
+    """Retain ordinary identity setup ranks while holding privileged access for review."""
+    rank_ids = [char["guild_rank_id"] for char in characters if char.get("guild_rank_id")]
+    if not rank_ids:
+        return None
+    best = await conn.fetchrow(
+        """
+        SELECT id, level FROM common.guild_ranks
+        WHERE id = ANY($1::int[])
+        ORDER BY level DESC LIMIT 1
+        """,
+        rank_ids,
+    )
+    if best is None or best["level"] >= privileged_website_rank_level():
+        return None
+    return best["id"]
 
 
 def normalize_name(name: str) -> str:
@@ -394,16 +413,7 @@ async def _create_player_group(
                     display = display_hint.title()
                     discord_uid = None
 
-                # Derive the best rank from the characters in this group
-                char_rank_ids = [ch["guild_rank_id"] for ch in chars if ch.get("guild_rank_id")]
-                best_rank_id = None
-                if char_rank_ids:
-                    best_rank_id = await conn.fetchval(
-                        """SELECT id FROM common.guild_ranks
-                           WHERE id = ANY($1::int[])
-                           ORDER BY level DESC LIMIT 1""",
-                        char_rank_ids,
-                    )
+                best_rank_id = await initial_website_rank(conn, chars)
 
                 player_id = await conn.fetchval(
                     """INSERT INTO guild_identity.players

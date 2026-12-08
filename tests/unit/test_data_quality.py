@@ -42,10 +42,10 @@ class TestRulesRegistry:
         assert rule.auto_mitigate is False
         assert rule.mitigate_fn is not None
 
-    def test_role_mismatch_is_manual(self):
+    def test_role_mismatch_uses_review_without_generic_discord_fix(self):
         rule = self.RULES["role_mismatch"]
         assert rule.auto_mitigate is False
-        assert rule.mitigate_fn is not None
+        assert rule.mitigate_fn is None
 
     def test_stale_character_has_no_mitigate_fn(self):
         rule = self.RULES["stale_character"]
@@ -159,9 +159,9 @@ class TestMitigationFunctions:
         from sv_common.guild_sync.mitigations import mitigate_orphan_discord
         assert inspect.iscoroutinefunction(mitigate_orphan_discord)
 
-    def test_mitigate_role_mismatch_is_async(self):
-        from sv_common.guild_sync.mitigations import mitigate_role_mismatch
-        assert inspect.iscoroutinefunction(mitigate_role_mismatch)
+    def test_role_mismatch_has_no_generic_role_writer(self):
+        from sv_common.guild_sync.rules import RULES
+        assert RULES["role_mismatch"].mitigate_fn is None
 
     def test_run_auto_mitigations_is_async(self):
         from sv_common.guild_sync.mitigations import run_auto_mitigations
@@ -192,6 +192,11 @@ class TestSchedulerPipeline:
             }
             assert "reconcile_player_ranks" not in calls, name
             assert "run_integrity_check" in calls, name
+            assert any(
+                isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "_report_discord_ranks"
+                for node in ast.walk(method)
+            ), name
 
     def test_scheduler_does_not_import_relink(self):
         """run_addon_sync should not call relink_note_changed_characters."""

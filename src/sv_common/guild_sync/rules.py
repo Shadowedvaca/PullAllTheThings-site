@@ -39,11 +39,6 @@ async def _wrap_orphan_discord(pool, issue_row) -> bool:
     return await mitigate_orphan_discord(pool, issue_row)
 
 
-async def _wrap_role_mismatch(pool, issue_row) -> bool:
-    from .mitigations import mitigate_role_mismatch
-    return await mitigate_role_mismatch(pool, issue_row)
-
-
 RULES: dict[str, RuleDefinition] = {
     "orphan_wow": RuleDefinition(
         issue_type="orphan_wow",
@@ -72,11 +67,11 @@ RULES: dict[str, RuleDefinition] = {
         name="Role Mismatch",
         description=(
             "Player's in-game rank doesn't match their Discord role. "
-            "Discord bot action required to correct."
+            "Review the current evidence in Rank Review."
         ),
         severity="warning",
         auto_mitigate=False,
-        mitigate_fn=_wrap_role_mismatch,
+        mitigate_fn=None,
     ),
     "stale_character": RuleDefinition(
         issue_type="stale_character",
