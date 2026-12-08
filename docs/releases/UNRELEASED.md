@@ -11,6 +11,9 @@
   effective access, and the proposed authority and freshness rules for review.
 - Pinned the pull-request recovery rehearsal to PostgreSQL 16 client tools
   matching its database service after the hosted runner changed.
+- Retail imports now record verified character rank observations separately
+  from website rank decisions and update routine website ranks from a fresh
+  roster (#168). Unverified observations and privileged changes hold for review.
 
 ## Validation
 
@@ -18,15 +21,23 @@
   rank and audit evidence. The focused scheduler, ingestion, integrity, and
   Discord tests passed (78 tests against isolated PostgreSQL 16). Hosted quality
   and deployment evidence are tracked on #165 and the cumulative pull request.
+- For #168, 53 focused synthetic provider, PostgreSQL and authorization tests
+  and three Chromium journeys passed locally. Migration 0189 upgraded,
+  downgraded to 0188, and re-upgraded on isolated PostgreSQL 16.
 
 ## Deployment/Migrations
 
-- #165 changes documentation and pull-request validation. No application or migration change.
+- #165 changes documentation and pull-request validation.
+- #168 adds nullable rank provenance and decision fields in migration 0189.
+  Existing rows receive no automatic backfill. Scheduled Discord rank
+  reconciliation remains paused.
 
 ## Rollback
 
-- Revert the documentation or CI changes if needed. Retain the scheduled rank
-  reconciliation pause while the incident remains open.
+- Revert the applicable code or documentation through the documented rollback
+  process. The additive fields are compatible with the prior application.
+  A schema downgrade discards stored rank evidence, so preserve it before a
+  downgrade. Retain the scheduled Discord reconciliation pause.
 
 ## Known Limitations
 

@@ -930,6 +930,7 @@ class WowCharacter(Base):
     officer_note: Mapped[Optional[str]] = mapped_column(Text)
     addon_last_seen: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     blizzard_last_sync: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    wow_rank_observation: Mapped[Optional[dict]] = mapped_column(JSONB)
     addon_last_sync: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     last_progression_sync: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     last_profession_sync: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
@@ -999,6 +1000,7 @@ class Player(Base):
         Integer, ForeignKey("common.guild_ranks.id")
     )
     guild_rank_source: Mapped[Optional[str]] = mapped_column(String(20))
+    wow_rank_decision: Mapped[Optional[dict]] = mapped_column(JSONB)
     main_character_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("guild_identity.wow_characters.id")
     )
@@ -1187,7 +1189,10 @@ class AuditIssue(Base):
 
 class GuildSyncLog(Base):
     __tablename__ = "sync_log"
-    __table_args__ = {"schema": "guild_identity"}
+    __table_args__ = (
+        Index("ix_sync_log_rank_guild_observed_at", "rank_guild", "rank_observed_at"),
+        {"schema": "guild_identity"},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     source: Mapped[str] = mapped_column(String(30), nullable=False)
@@ -1202,6 +1207,10 @@ class GuildSyncLog(Base):
         TIMESTAMP(timezone=True), server_default=func.now()
     )
     completed_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    rank_guild: Mapped[Optional[str]] = mapped_column(String(160))
+    rank_observed_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    rank_status: Mapped[Optional[str]] = mapped_column(String(20))
+    rank_reason: Mapped[Optional[str]] = mapped_column(String(40))
 
 
 class OnboardingSession(Base):

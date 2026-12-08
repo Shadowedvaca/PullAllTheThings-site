@@ -1,21 +1,21 @@
 # Guild rank provenance
 
-This reference records the Retail rank investigation for #165 and the decision
-rules for review before #168, #169, and #166. Scheduled rank reconciliation
-remains paused under #51.
+This reference records the approved #165 Retail rank rules and the #168
+implementation. Scheduled Discord role reconciliation remains paused under #51.
+#169 owns the officer review interface and #166 owns Discord reconciliation.
 
 ## Current rank paths
 
 | Path | Current behavior and evidence |
 | --- | --- |
-| Blizzard roster import | Writes character membership, mapped rank, and `blizzard_last_sync`. The roster supplies the raw index. Persistence reads `common.guild_ranks.wow_rank_index`, while the separate lookup in `common.rank_wow_mapping` supplies display names. A missing persistence mapping leaves the stored rank unknown. |
+| Blizzard roster import | Records character membership, raw and mapped rank, source guild, observation time, and import time. It uses a unique configured mapping across `common.guild_ranks.wow_rank_index` and `common.rank_wow_mapping`. Missing or conflicting mappings leave the character's mapped rank unknown and hold the website decision. |
 | GuildSync and companion upload | The addon exports the rank and export time. The watcher sends rank fields but omits the export time. The API returns the received count before asynchronous processing finishes. The database import matches rows by character name and updates notes and the processing timestamp. |
 | Scheduled Discord import and member events | Update observed Discord role and presence fields. The scheduled Blizzard and Discord paths still run mismatch reporting. The separate `sync_discord_roles()` implementation can copy Discord rank to the website. The current repository has no production caller for it. |
 | Data Quality | Mismatch detection uses the highest ranked linked character without a removal timestamp. Its selection omits a current membership or freshness check. The manual correction can apply the target stored on an existing issue to Discord. Officers should verify current evidence and the final roles after a correction. |
 | Player Manager, matching, and setup | Linking or transferring a character can recalculate website rank using stored character ranks or tracked Discord state. Identity matching and orphan mitigation can initialize ranks on player creation. Explicit admin rank overrides and first-run provisioning are separate rank writers. |
 | Onboarding | Provisioning can assign a Discord role based on a linked character rank. The onboarding deadline job and command or conversation flows can still reach provisioning during the scheduler pause. |
 
-## Rank authority and freshness for review
+## Approved rank authority and freshness
 
 1. Use an accepted, complete in-game roster observation from the configured
    guild. Track its source, guild, verified character identity, observation
@@ -41,6 +41,29 @@ remains paused under #51.
    privileged changes and unresolved cases for authorized human review.
    Discord reconciliation uses the resolved rank as its target and preserves
    unrelated roles. Officers apply in-game corrections in WoW.
+
+## Retail import evidence
+
+- `sync_log` records the guild, observation time, acceptance status, and hold
+  reason for each evaluated roster. The importer expects a complete roster
+  response with stable, unique character identities. An empty or malformed
+  roster, incompatible identity, or older observation holds the import before
+  character membership or website permissions change. The freshness window is
+  the six-hour Retail refresh interval. Failed profile enrichment preserves the
+  roster's observations and cannot imply absence.
+- `wow_characters.wow_rank_observation` records the accepted source rank.
+  `players.wow_rank_decision` records the winning character, proposed and
+  effective website ranks, and why the website rank changed or was held.
+  These fields are populated by the next accepted observation. Legacy rows
+  start without provenance.
+- The importer uses Battle.net ownership or an officer-confirmed link.
+  A fresh routine website rank change revokes existing sessions so the next
+  login starts with current permissions. Officers' explicit rank changes are
+  recorded as manual overrides unless another source is specified. Officer-level
+  changes and explicit overrides hold for review. After verified absence, a currently observed
+  mapped Discord flag can supply a continuity recommendation while website
+  access is preserved. GuildSync remains a notes import until its rank
+  provenance can be verified, and this importer makes no Discord role changes.
 
 ## Incident evidence boundaries
 

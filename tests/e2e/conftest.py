@@ -68,7 +68,8 @@ class _E2EDatabase:
         if entity is Player:
             return _ScalarResult(self.player)
         if entity is AuthSession:
-            return _ScalarResult(next(iter(self.sessions.values()), None))
+            session_id = next(iter(statement.compile().params.values()))
+            return _ScalarResult(self.sessions.get(session_id))
         return _ScalarResult(None)
 
     def add(self, value):
@@ -94,8 +95,13 @@ def _unused_port() -> int:
         return listener.getsockname()[1]
 
 
-@pytest.fixture(scope="session")
-def live_test_url() -> str:
+@pytest.fixture
+def e2e_database() -> _E2EDatabase:
+    return _E2EDatabase()
+
+
+@pytest.fixture
+def live_test_url(e2e_database: _E2EDatabase) -> str:
     """Run the real FastAPI routes over HTTP with external boundaries disabled."""
 
     from guild_portal.app import create_app
@@ -114,10 +120,9 @@ def live_test_url() -> str:
 
     app = create_app()
     app.state.guild_sync_pool = None
-    database = _E2EDatabase()
 
     async def test_db():
-        yield database
+        yield e2e_database
 
     app.dependency_overrides[get_db] = test_db
 

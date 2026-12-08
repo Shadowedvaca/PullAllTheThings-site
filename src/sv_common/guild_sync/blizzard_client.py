@@ -74,6 +74,14 @@ class CharacterProfileData:
 
 
 @dataclass
+class BlizzardRoster:
+    guild: str
+    observed_at: datetime
+    characters: list[CharacterProfileData]
+    hold_reason: str | None = None
+
+
+@dataclass
 class CharacterEquipmentSlot:
     """Per-slot equipment data from the Blizzard equipment endpoint."""
     slot: str                           # normalised: head, neck, shoulder, …
@@ -271,24 +279,34 @@ class BlizzardClient:
         path = f"/data/wow/guild/{self.realm_slug}/{self.guild_slug}/roster"
         data = await self._api_get(path)
 
-        if not data or "members" not in data:
-            logger.error("No roster data returned from Blizzard API")
+        if not isinstance(data, dict) or not isinstance(data.get("members"), list):
+            logger.warning("No valid roster data returned from Blizzard API")
             return []
 
         members = []
         for entry in data["members"]:
-            char = entry.get("character", {})
+            if not isinstance(entry, dict) or not isinstance(entry.get("character"), dict):
+                logger.warning("Incomplete character entry in the Blizzard roster")
+                return []
+            char = entry["character"]
+            realm = char.get("realm")
+            if (
+                not isinstance(char.get("name"), str)
+                or not char["name"].strip()
+                or not isinstance(realm, dict)
+                or not isinstance(realm.get("slug"), str)
+                or not realm["slug"].strip()
+            ):
+                logger.warning("Incomplete character identity in the Blizzard roster")
+                return []
 
             # Get class name from playable_class id
             class_id = char.get("playable_class", {}).get("id", 0)
             class_name = CLASS_ID_MAP.get(class_id, f"Unknown({class_id})")
 
-            # Get realm info
-            realm = char.get("realm", {})
-
             members.append(GuildMemberData(
-                character_name=char.get("name", "Unknown"),
-                realm_slug=realm.get("slug", self.realm_slug),
+                character_name=char["name"],
+                realm_slug=realm["slug"],
                 realm_name=realm.get("name", "Unknown"),
                 character_class=class_name,
                 level=char.get("level", 0),
@@ -784,7 +802,7 @@ class BlizzardClient:
     async def sync_full_roster(
         self,
         rank_map: dict[int, str] | None = None,
-    ) -> list[CharacterProfileData]:
+    ) -> BlizzardRoster:
         """
         Full sync: fetch roster, then enrich each member with profile data.
 
@@ -798,11 +816,34 @@ class BlizzardClient:
         """
         effective_rank_map = rank_map if rank_map is not None else RANK_NAME_MAP
 
-        roster = await self.get_guild_roster()
+        snapshot = BlizzardRoster(
+            guild=f"retail:{self.region}:{self.realm_slug}:{self.guild_slug}",
+            observed_at=datetime.now(timezone.utc),
+            characters=[],
+        )
+        try:
+            roster = await self.get_guild_roster()
+        except (httpx.HTTPError, ValueError):
+            snapshot.hold_reason = "provider_failed"
+            return snapshot
         if not roster:
-            return []
+            snapshot.hold_reason = "empty_or_incomplete"
+            return snapshot
 
-        enriched = []
+        names = {(member.realm_slug.casefold(), member.character_name.casefold()) for member in roster}
+        ids = {member.blizzard_character_id for member in roster}
+        if (
+            len(names) != len(roster)
+            or len(ids) != len(roster)
+            or any(type(value) is not int or value <= 0 for value in ids)
+        ):
+            snapshot.hold_reason = "ambiguous_identity"
+            return snapshot
+        if any(type(member.guild_rank) is not int or not 0 <= member.guild_rank <= 9 for member in roster):
+            snapshot.hold_reason = "invalid_rank"
+            return snapshot
+
+        enriched = snapshot.characters
         batch_size = 10
 
         for i in range(0, len(roster), batch_size):
@@ -814,12 +855,12 @@ class BlizzardClient:
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
             for member, result in zip(batch, results):
-                if isinstance(result, Exception):
-                    logger.warning(
-                        "Failed to fetch profile for %s: %s",
-                        member.character_name, result
-                    )
-                    # Use basic roster data without enrichment; stable ID from roster
+                if (
+                    isinstance(result, Exception)
+                    or result is None
+                    or result.blizzard_character_id not in (None, member.blizzard_character_id)
+                ):
+                    # Profile enrichment cannot remove a roster member or replace their identity.
                     enriched.append(CharacterProfileData(
                         character_name=member.character_name,
                         realm_slug=member.realm_slug,
@@ -832,15 +873,16 @@ class BlizzardClient:
                         ),
                         blizzard_character_id=member.blizzard_character_id,
                     ))
-                elif result is not None:
-                    # Merge guild rank from roster (profile doesn't include it).
-                    # Profile ID takes precedence; fall back to roster ID if missing.
+                else:
+                    # The roster supplies the identity as well as the rank.
+                    result.character_name = member.character_name
+                    result.realm_slug = member.realm_slug
+                    result.realm_name = member.realm_name
                     result.guild_rank = member.guild_rank
                     result.guild_rank_name = effective_rank_map.get(
                         member.guild_rank, f"Rank {member.guild_rank}"
                     )
-                    if result.blizzard_character_id is None:
-                        result.blizzard_character_id = member.blizzard_character_id
+                    result.blizzard_character_id = member.blizzard_character_id
                     enriched.append(result)
 
             # Small delay between batches to be nice
@@ -851,4 +893,4 @@ class BlizzardClient:
             "Full roster sync complete: %d members enriched out of %d",
             len(enriched), len(roster)
         )
-        return enriched
+        return snapshot

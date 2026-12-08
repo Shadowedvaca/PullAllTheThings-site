@@ -182,13 +182,12 @@ Invite codes expire in 7 days. If it expires, click ✉ again.
 
 ## Managing the Roster
 
-**Rank changes:** Automatic player-rank and Discord guild-role reconciliation is
-temporarily paused while issue #51 investigates stale rank data. Scheduled
-Blizzard and Discord member syncs continue to report mismatches, but they do not
-change player ranks or guild rank roles. Officers should review the underlying
-WoW rank and each mismatch before making a manual correction. Restarting the
-app does not run rank reconciliation. Re-enable it only after issue #51 verifies
-the authoritative rank source and both promotion and demotion paths.
+**Rank changes:** Fresh verified Retail roster imports can refresh routine
+website ranks. Officer-level changes and explicit overrides require officer
+review. Scheduled Discord guild-role reconciliation remains paused under #51.
+Blizzard and Discord imports continue to report mismatches. Verify the
+underlying roster evidence before correcting a role. Restore scheduled Discord
+writes only after the remaining #51 approval and validation gates.
 
 ### Diagnosing rank provenance
 
