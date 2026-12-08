@@ -103,10 +103,43 @@
            class="audit-tab {% if show == 'claims' %}active{% endif %}">
             Character Claims
         </a>
+        <a href="/admin/audit-log?show=rank_reviews"
+           class="audit-tab {% if show == 'rank_reviews' %}active{% endif %}">
+            Rank Reviews
+        </a>
     </div>
 </div>
 
-{% if show == 'claims' %}
+{% if show == 'rank_reviews' %}
+{% if rank_reviews %}
+<div class="table-wrapper">
+    <table class="table audit-table">
+        <thead>
+            <tr><th>When</th><th>Player</th><th>Reviewer and action</th><th>Website and Discord evidence</th><th>Outcome</th></tr>
+        </thead>
+        <tbody>
+        {% for entry in rank_reviews %}
+        {% set details = entry.details %}
+        <tr>
+            <td><time datetime="{{ entry.created_at.isoformat() }}">{{ entry.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</time></td>
+            <td><a href="/admin/data-quality/rank-review?player_id={{ entry.player_id }}">{{ entry.player.display_name }}</a></td>
+            <td>{{ details.actor }}<br>{{ rank_review_actions[entry.action] }}</td>
+            <td>
+                <span class="entity-line">Website: {{ details.before.website or 'No rank' }} → {{ details.after.website or 'No rank' }}</span><br>
+                <span class="entity-line">Discord: {{ details.before.discord | join(', ') or '—' }} → {{ details.after.discord | join(', ') or '—' }}</span><br>
+                <span class="text-muted text-xs">Expected: {{ details.expected_rank or 'Unknown' }} · {{ details.expected_discord_role or 'Unknown' }}</span>
+            </td>
+            <td><strong>{{ details.outcome }}</strong><br><span class="text-muted text-sm">{{ details.reason }}</span></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="empty-audit">No rank review actions recorded.</p>
+{% endif %}
+
+{% elif show == 'claims' %}
 
 {# ── Character claims log ── #}
 {% if claims %}

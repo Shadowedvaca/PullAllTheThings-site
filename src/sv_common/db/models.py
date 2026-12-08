@@ -1128,7 +1128,7 @@ class PlayerNoteAlias(Base):
 
 
 class PlayerActionLog(Base):
-    """Self-service character claim/unclaim events logged for admin review."""
+    """Character ownership and officer rank review events."""
 
     __tablename__ = "player_action_log"
     __table_args__ = {"schema": "guild_identity"}

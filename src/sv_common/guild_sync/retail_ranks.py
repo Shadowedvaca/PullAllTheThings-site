@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import asyncpg
 
 from .blizzard_client import BlizzardRoster
+from .discord_sync import DISCORD_TO_INGAME_RANK
 
 
 ROSTER_MAX_AGE = timedelta(hours=6)
@@ -130,9 +131,9 @@ def character_observation(
     )
 
 
-def _verified_link(character: asyncpg.Record) -> bool:
-    return character["link_source"] == "battlenet_oauth" or (
-        character["link_source"] == "manual" and character["confidence"] == "confirmed"
+def is_verified_rank_link(source: str, confidence: str) -> bool:
+    return source == "battlenet_oauth" or (
+        source == "manual" and confidence == "confirmed"
     )
 
 
@@ -143,7 +144,7 @@ def _wow_candidate(
     for char in characters:
         if not char["in_guild"] or char["removed_at"] is not None:
             continue
-        if not _verified_link(char):
+        if not is_verified_rank_link(char["link_source"], char["confidence"]):
             return None, "unverified_link"
         if (
             char["observed_at"] != roster.observed_at.isoformat()
@@ -157,7 +158,10 @@ def _wow_candidate(
         return max(
             current, key=lambda char: (char["rank_level"], -char["character_id"])
         ), None
-    if not characters or not all(_verified_link(char) for char in characters):
+    if not characters or not all(
+        is_verified_rank_link(char["link_source"], char["confidence"])
+        for char in characters
+    ):
         return None, "unverified_absence"
     return None, None
 
@@ -200,9 +204,14 @@ async def record_website_ranks(
     by_player = defaultdict(list)
     for link in links:
         by_player[link["player_id"]].append(link)
-    discord_ranks = {
+    guild_ranks = {
         row["name"].casefold(): row
         for row in await conn.fetch("SELECT id, name, level FROM common.guild_ranks")
+    }
+    discord_ranks = {
+        discord_role.casefold(): guild_ranks[rank_name.casefold()]
+        for discord_role, rank_name in DISCORD_TO_INGAME_RANK.items()
+        if rank_name.casefold() in guild_ranks
     }
 
     for player in players:

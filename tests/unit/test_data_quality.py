@@ -42,10 +42,10 @@ class TestRulesRegistry:
         assert rule.auto_mitigate is False
         assert rule.mitigate_fn is not None
 
-    def test_role_mismatch_is_manual(self):
+    def test_role_mismatch_uses_review_without_generic_discord_fix(self):
         rule = self.RULES["role_mismatch"]
         assert rule.auto_mitigate is False
-        assert rule.mitigate_fn is not None
+        assert rule.mitigate_fn is None
 
     def test_stale_character_has_no_mitigate_fn(self):
         rule = self.RULES["stale_character"]

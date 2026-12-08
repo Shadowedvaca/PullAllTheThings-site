@@ -1,8 +1,9 @@
 # Guild rank provenance
 
-This reference records the approved #165 Retail rank rules and the #168
-implementation. Scheduled Discord role reconciliation remains paused under #51.
-#169 owns the officer review interface and #166 owns Discord reconciliation.
+This reference records the approved #165 Retail rank rules and the #168 and
+#169 implementation. Use [Rank Review](OPERATIONS.md#reviewing-rank-discrepancies)
+for discrepancies across all ranks. Scheduled Discord role reconciliation
+remains paused under #51 and #166 owns its implementation.
 
 ## Current rank paths
 
@@ -11,7 +12,7 @@ implementation. Scheduled Discord role reconciliation remains paused under #51.
 | Blizzard roster import | Records character membership, raw and mapped rank, source guild, observation time, and import time. It uses a unique configured mapping across `common.guild_ranks.wow_rank_index` and `common.rank_wow_mapping`. Missing or conflicting mappings leave the character's mapped rank unknown and hold the website decision. |
 | GuildSync and companion upload | The addon exports the rank and export time. The watcher sends rank fields but omits the export time. The API returns the received count before asynchronous processing finishes. The database import matches rows by character name and updates notes and the processing timestamp. |
 | Scheduled Discord import and member events | Update observed Discord role and presence fields. The scheduled Blizzard and Discord paths still run mismatch reporting. The separate `sync_discord_roles()` implementation can copy Discord rank to the website. The current repository has no production caller for it. |
-| Data Quality | Mismatch detection uses the highest ranked linked character without a removal timestamp. Its selection omits a current membership or freshness check. The manual correction can apply the target stored on an existing issue to Discord. Officers should verify current evidence and the final roles after a correction. |
+| Data Quality | Rank Review compares recorded character, website, and Discord ranks and retains held decisions and failures. Historical role mismatch alerts remain visible. Rank mismatches are reviewed through the dedicated screen during the pause. |
 | Player Manager, matching, and setup | Linking or transferring a character can recalculate website rank using stored character ranks or tracked Discord state. Identity matching and orphan mitigation can initialize ranks on player creation. Explicit admin rank overrides and first-run provisioning are separate rank writers. |
 | Onboarding | Provisioning can assign a Discord role based on a linked character rank. The onboarding deadline job and command or conversation flows can still reach provisioning during the scheduler pause. |
 

@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from guild_portal.deps import get_db, get_page_member
 from guild_portal.nav import get_min_rank_for_screen, load_nav_items
-from guild_portal.services import campaign_service, vote_service
+from guild_portal.services import campaign_service, rank_audit, vote_service
 from guild_portal.templating import templates
 from sv_common.db.models import (
     AuditIssue, DiscordUser, GuildRank, Player, PlayerActionLog,
@@ -1735,7 +1735,7 @@ async def admin_raid_tools(
 @router.get("/audit-log", response_class=HTMLResponse)
 async def admin_audit_log(
     request: Request,
-    show: str = "open",  # "open", "resolved", or "claims"
+    show: str = "open",  # "open", "resolved", "claims", or "rank_reviews"
     db: AsyncSession = Depends(get_db),
 ):
     player = await _require_admin(request, db)
@@ -1744,10 +1744,16 @@ async def admin_audit_log(
 
     issues = []
     claims = []
+    rank_reviews = []
 
-    if show == "claims":
+    if show == "rank_reviews":
+        if not rank_audit.can_review_ranks(player):
+            return HTMLResponse("Officer access required.", status_code=403)
+        rank_reviews = await rank_audit.rank_review_history(db)
+    elif show == "claims":
         claims_result = await db.execute(
             select(PlayerActionLog)
+            .where(PlayerActionLog.action.not_in(rank_audit.REVIEW_ACTIONS))
             .options(
                 selectinload(PlayerActionLog.player),
                 selectinload(PlayerActionLog.character),
@@ -1777,6 +1783,8 @@ async def admin_audit_log(
     ctx.update({
         "issues": issues,
         "claims": claims,
+        "rank_reviews": rank_reviews,
+        "rank_review_actions": rank_audit.REVIEW_ACTIONS,
         "show": show,
     })
     return templates.TemplateResponse("admin/audit_log.html", ctx)
@@ -1861,6 +1869,56 @@ async def admin_data_quality(
         "pool_available": pool is not None,
     })
     return templates.TemplateResponse("admin/data_quality.html", ctx)
+
+
+@router.get("/data-quality/rank-review", response_class=HTMLResponse)
+async def admin_rank_review(
+    request: Request,
+    player_id: int | None = None,
+    show: str = "discrepancies",
+    recorded: bool = False,
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _require_admin(request, db)
+    if actor is None:
+        return _redirect_login("/admin/data-quality/rank-review")
+    if not rank_audit.can_review_ranks(actor):
+        return HTMLResponse("Officer access required.", status_code=403)
+
+    reviews = await rank_audit.load_rank_reviews(db, player_id)
+    if player_id is not None and not reviews:
+        return HTMLResponse("Rank review not found.", status_code=404)
+    if player_id is None and show != "all":
+        reviews = [review for review in reviews if review.status != "Verified"]
+    ctx = await _base_ctx(request, actor, db)
+    ctx.update({
+        "reviews": reviews,
+        "actions": rank_audit.REVIEW_ACTIONS,
+        "show": show,
+        "player_id": player_id,
+        "recorded": recorded,
+    })
+    return templates.TemplateResponse("admin/rank_review.html", ctx)
+
+
+@router.post("/data-quality/rank-review/{player_id}")
+async def admin_record_rank_review(
+    request: Request,
+    player_id: int,
+    action: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _require_admin(request, db)
+    if not rank_audit.can_review_ranks(actor):
+        return HTMLResponse("Officer access required.", status_code=403)
+    if action not in rank_audit.REVIEW_ACTIONS:
+        return HTMLResponse("Unknown rank review action.", status_code=400)
+    if not await rank_audit.record_rank_review(db, actor, player_id, action):
+        return HTMLResponse("Rank review not found.", status_code=404)
+    return RedirectResponse(
+        url=f"/admin/data-quality/rank-review?player_id={player_id}&recorded=true",
+        status_code=303,
+    )
 
 
 @router.post("/data-quality/scan")

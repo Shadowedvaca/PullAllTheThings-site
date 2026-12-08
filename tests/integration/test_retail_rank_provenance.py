@@ -297,7 +297,7 @@ async def test_explicit_officer_rank_edit_records_manual_override(db_session):
 
 @pytest.mark.parametrize(
     ("seen_minutes", "reason", "proposed_level"),
-    [(5, "continuity_review", 4), (30, "no_current_rank", None)],
+    [(5, "continuity_review", 5), (30, "no_current_rank", None)],
 )
 async def test_verified_absence_records_discord_continuity_without_changing_access(
     guild_db, seen_minutes, reason, proposed_level
@@ -312,7 +312,7 @@ async def test_verified_absence_records_discord_continuity_without_changing_acce
             """
             INSERT INTO guild_identity.discord_users (
                 discord_id, username, is_present, all_guild_roles, last_sync
-            ) VALUES ('synthetic-168', 'fixture', TRUE, ARRAY['Member', 'Officer'], $1)
+            ) VALUES ('synthetic-168', 'fixture', TRUE, ARRAY['Member', 'GM'], $1)
             RETURNING id
             """,
             now - timedelta(minutes=seen_minutes),

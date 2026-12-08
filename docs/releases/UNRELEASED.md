@@ -14,6 +14,9 @@
 - Retail imports now record verified character rank observations separately
   from website rank decisions and update routine website ranks from a fresh
   roster (#168). Unverified observations and privileged changes hold for review.
+- Added Rank Review and Audit Log history for discrepancies across every rank
+  (#169), including tracked Discord roles, linked characters, and review
+  outcomes. Generic Discord rank corrections remain paused.
 - The synthetic recovery check verifies its backup manifest against the
   application image’s Alembic head for the candidate under test.
 
@@ -27,6 +30,9 @@
   passed locally, including discrepancy evidence across all five configured
   fixture ranks. Three Chromium journeys passed. Migration 0189 upgraded,
   downgraded to 0188, and re-upgraded on isolated PostgreSQL 16.
+- For #169, 64 focused audit and rank tests passed on isolated PostgreSQL 16.
+  Four Chromium journeys passed, including review of a routine discrepancy
+  and recording a decision without a role change.
 
 ## Deployment/Migrations
 
@@ -34,6 +40,8 @@
 - #168 adds nullable rank provenance and decision fields in migration 0189.
   Existing rows receive no automatic backfill. Scheduled Discord rank
   reconciliation remains paused.
+- #169 uses the existing player action log for review records. It adds no schema
+  or provider configuration changes.
 
 ## Rollback
 

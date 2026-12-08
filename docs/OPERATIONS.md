@@ -196,6 +196,55 @@ Then compare the stored character rank, the effective website rank, and the
 observed Discord roles. See [the rank provenance reference](RANK-PROVENANCE.md)
 for the current writers, evidence to collect, and proposed rules for #51.
 
+### Reviewing rank discrepancies
+
+Open **Data Quality → Rank Review**. The discrepancies view includes routine
+and privileged ranks, missing evidence, and held decisions. **All recorded
+ranks** also shows matches. A person's card lists the accepted WoW guild and
+winning character, observation time and raw rank, expected rank, effective
+website rank, and tracked Discord roles. Each differing current linked
+character gets a row that recommends a promotion, demotion, or evidence review.
+
+```mermaid
+flowchart TD
+    A["Read the configured guild roster and verified links"] --> B{"Is the observation current and mapped?"}
+    B -- No --> C["Hold access changes and review the source"]
+    B -- Yes --> D["Compare every linked character and both access systems"]
+    D --> E{"Do the recorded ranks agree?"}
+    E -- Yes --> F["Record no action or verify a prior correction"]
+    E -- No --> G["Apply the approved routine website rule or review the case"]
+    C --> H["Record the reviewer, observed state, and outcome"]
+    F --> H
+    G --> H
+    H --> I["Recheck after a fresh roster or Discord member import"]
+```
+
+- **Routine website changes** use the verified roster rules in [Rank
+  provenance](RANK-PROVENANCE.md). Explicit rank edits use the existing
+  authorized Roster controls. An override has no automatic expiry. To resume
+  routine updates, an authorized officer can clear the override using the
+  member update API's `guild_rank_source` field and verify the next accepted
+  roster. Rank Review has no override-clearing action.
+- **WoW and Discord differences** remain visible during the scheduled pause.
+  Officers correct character ranks in WoW, resolve ownership in Player
+  Manager, or check mappings in Reference Tables. Rank Review records decisions
+  and verifies evidence. It does not change rank roles. Officers exercise
+  separately authorized role changes in Discord and preserve unrelated roles.
+- **After a Discord permission or partial-write failure**, record the failure
+  under Rank Review and check the bot's permissions, role hierarchy, and the
+  member's current tracked roles in Discord. Wait for a fresh Discord member
+  import before rechecking. The audit keeps the failure pending across
+  successive rechecks until newer evidence confirms the outcome. **Audit Log
+  → Rank Reviews** records the reviewer, action, previous and current observed
+  roles, and verification result.
+- **Proposed scheduled Discord policy** for #166 requires Mike’s approval
+  before restoration. Eligible corrections are changes between one existing
+  mapped nonprivileged guild role and another, from a current, complete and
+  unambiguous observation. Missing or multiple tracked roles, overrides,
+  unresolved evidence, and any privileged change remain human decisions.
+  Verify the roles after every permitted write and record failures or partial
+  results for review.
+
 **Putting someone on raid hiatus:** In **Admin → Player Manager**, find their card
 and check the **Hiatus** checkbox. This hides them from the public roster and the
 availability grid without deactivating their account.

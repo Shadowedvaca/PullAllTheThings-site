@@ -1,0 +1,147 @@
+{% extends "base_admin.html" %}
+{% block title %}Rank Review — Admin — Pull All The Things{% endblock %}
+{% block nav_data_quality %}active{% endblock %}
+
+{% block head %}
+<style>
+.rank-review-heading, .rank-review-case summary, .rank-review-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .65rem 1rem;
+}
+.rank-review-heading, .rank-review-case summary { justify-content: space-between; }
+.rank-review-nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rank-review-case {
+    margin: .75rem 0;
+    padding: .85rem 1.15rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-bg-panel);
+}
+.rank-review-case summary { cursor: pointer; }
+.rank-review-case summary strong::before { content: "▸"; margin-right: .5rem; color: var(--color-accent); }
+.rank-review-case[open] summary strong::before { content: "▾"; }
+.rank-review-case[open] summary { margin-bottom: .85rem; }
+.rank-review-state { font-size: .8rem; color: var(--color-warning); }
+.rank-review-state--verified { color: var(--color-success); }
+.rank-review-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+    gap: 1rem;
+    margin: .9rem 0;
+}
+.rank-review-facts dt { font-size: .8rem; color: var(--color-text-muted); }
+.rank-review-facts dd { margin: .15rem 0 0; }
+.rank-review-table { overflow-x: auto; margin: .75rem 0; }
+.rank-review-actions, .rank-review-last-action { margin-top: 1rem; }
+.rank-review-actions form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.rank-review-notice { margin-top: .6rem; color: var(--color-success); }
+</style>
+{% endblock %}
+
+{% macro stamp(value) -%}
+    {% if value %}<time datetime="{{ value.isoformat() }}">{{ value.strftime('%Y-%m-%d %H:%M UTC') }}</time>{% else %}—{% endif %}
+{%- endmacro %}
+
+{% block content %}
+<div class="rank-review-heading">
+    <h1 class="admin-title">Rank Review</h1>
+    <nav class="rank-review-nav" aria-label="Rank review views">
+        <a class="btn btn-secondary btn-sm" href="/admin/data-quality">Data Quality</a>
+        <a class="btn btn-secondary btn-sm" href="/admin/audit-log?show=rank_reviews">Review history</a>
+        <a class="btn btn-secondary btn-sm" href="/admin/data-quality/rank-review"
+           {% if not player_id and show != 'all' %}aria-current="page"{% endif %}>Discrepancies and holds</a>
+        <a class="btn btn-secondary btn-sm" href="/admin/data-quality/rank-review?show=all"
+           {% if not player_id and show == 'all' %}aria-current="page"{% endif %}>All recorded ranks</a>
+    </nav>
+</div>
+<p class="text-muted text-sm">Review current WoW, website, and tracked Discord ranks. Scheduled Discord corrections are paused.</p>
+{% if recorded %}<p class="rank-review-notice" role="status">Review recorded.</p>{% endif %}
+
+{% for review in reviews %}
+<details class="rank-review-case" {% if player_id %}open{% endif %}>
+    <summary>
+        <strong>{{ review.name }}</strong>
+        <span class="rank-review-state {% if review.status == 'Verified' %}rank-review-state--verified{% endif %}">
+            {{ review.status }}
+        </span>
+    </summary>
+    <p>{{ review.reason }}</p>
+    <dl class="rank-review-facts">
+        <div>
+            <dt>Expected person rank</dt>
+            <dd>{{ review.expected_rank or 'Unknown' }}</dd>
+            <dd class="text-muted text-sm">{{ review.guild or 'Guild unverified' }}
+                {% if review.winning_character %} · {{ review.winning_character }}{% endif %}
+            </dd>
+            <dd class="text-muted text-sm">{{ review.source or 'Source unverified' }} · {{ stamp(review.observed_at) }}</dd>
+        </div>
+        <div>
+            <dt>Effective website rank</dt>
+            <dd>{{ review.website_rank or 'No rank' }}</dd>
+            <dd class="text-muted text-sm">{{ review.website_source or 'Source unrecorded' }}</dd>
+            {% if review.source_outcome == 'applied' %}
+            <dd class="text-muted text-sm">Retail import changed {{ review.previous_website_rank or 'No rank' }} to {{ review.website_rank or 'No rank' }}.</dd>
+            {% elif review.source_outcome == 'held' %}
+            <dd class="text-muted text-sm">The Retail import held the website change.</dd>
+            {% elif review.source_outcome == 'unchanged' %}
+            <dd class="text-muted text-sm">The Retail import kept the website rank.</dd>
+            {% endif %}
+        </div>
+        <div>
+            <dt>Expected Discord role</dt>
+            <dd>{{ review.expected_discord_role or 'Role unverified' }}</dd>
+        </div>
+        <div>
+            <dt>Observed Discord roles</dt>
+            <dd>{{ review.discord_roles | join(', ') if review.discord_roles else 'No tracked roles recorded' }}</dd>
+            <dd class="text-muted text-sm">{{ stamp(review.discord_seen) }}{% if not review.discord_current %} · Needs current verification{% endif %}</dd>
+        </div>
+    </dl>
+    {% if review.characters %}
+    <div class="rank-review-table">
+        <table class="table">
+            <caption>Character differences for {{ review.name }}</caption>
+            <thead><tr>
+                <th scope="col">Character</th><th scope="col">Guild and observation</th>
+                <th scope="col">Observed rank</th><th scope="col">Expected rank</th>
+                <th scope="col">Recommendation</th>
+            </tr></thead>
+            <tbody>
+            {% for character in review.characters %}
+            <tr>
+                <th scope="row">{{ character.name }} <span class="text-muted text-sm">{{ character.realm }}</span></th>
+                <td>{{ character.guild or 'Unverified guild' }}<br>{{ stamp(character.observed_at) }}</td>
+                <td>{{ character.actual_rank or 'Unmapped' }}{% if character.raw_rank is not none %} · WoW index {{ character.raw_rank }}{% endif %}</td>
+                <td>{{ character.expected_rank or 'Unknown' }}</td>
+                <td>{{ character.recommendation }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+    {% if review.last_action %}
+    <p class="rank-review-last-action text-sm">
+        {{ review.last_action.details.actor }} · {{ actions[review.last_action.action] }} ·
+        {{ review.last_action.details.outcome }} · {{ stamp(review.last_action.created_at) }}
+        <br><span class="text-muted">{{ review.last_action.details.reason }}</span>
+    </p>
+    {% endif %}
+    <div class="rank-review-actions">
+        <form method="post" action="/admin/data-quality/rank-review/{{ review.player_id }}">
+            <label for="rank-action-{{ review.player_id }}">Review action</label>
+            <select id="rank-action-{{ review.player_id }}" name="action" required>
+                {% for value, label in actions.items() %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+            <button class="btn btn-secondary btn-sm" type="submit">Record review</button>
+        </form>
+    </div>
+</details>
+{% else %}
+<p class="text-muted">No rank discrepancies or holds in this view.</p>
+{% endfor %}
+{% endblock %}

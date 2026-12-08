@@ -18,6 +18,12 @@ class _ScalarResult:
     def scalar_one_or_none(self):
         return self.value
 
+    def scalars(self):
+        return self
+
+    def all(self):
+        return [] if self.value is None else [self.value]
+
     def scalar_one(self):
         if self.value is None:
             raise AssertionError("Synthetic query unexpectedly returned no row")

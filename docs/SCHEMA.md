@@ -264,7 +264,7 @@ CREATE TABLE guild_identity.player_note_aliases (
     UNIQUE(player_id, alias)
 );
 
--- Self-service character claim/unclaim audit log
+-- Player audit log for character claims, unclaims, and officer rank reviews
 CREATE TABLE guild_identity.player_action_log (
     id SERIAL PRIMARY KEY,
     player_id INTEGER NOT NULL REFERENCES guild_identity.players(id) ON DELETE CASCADE,
