@@ -1,0 +1,91 @@
+-- Controlled API contract for the Forever notes exporter. Run from the repository root.
+local ownKey = "Player-123-ABC"
+local secret = {}
+local function row(key, note)
+    return {[7] = note, [8] = "private officer note", [17] = key}
+end
+
+local function client(options)
+    local rows = options.rows or {}
+    local timers, messages = {}, {}
+    local event
+    GuildSyncForeverDB = {}
+    SlashCmdList = {}
+    DEFAULT_CHAT_FRAME = {AddMessage = function(_, message) table.insert(messages, message) end}
+    CreateFrame = function()
+        return {
+            RegisterEvent = function(_, name) assert(name == "GUILD_ROSTER_UPDATE") end,
+            SetScript = function(_, name, handler)
+                assert(name == "OnEvent")
+                event = handler
+            end,
+        }
+    end
+    C_Timer = {After = function(delay, handler) timers[delay] = handler end}
+    IsInGuild = function() return true end
+    GetGuildInfo = function() return "Synthetic Forever Guild" end
+    GetNumGuildMembers = function() return #rows end
+    GetGuildRosterInfo = function(index) return unpack(rows[index], 1, 17) end
+    UnitGUID = function(unit) assert(unit == "player"); return ownKey end
+    GetServerTime = function() return 1796845713 end
+    strtrim = function(value) return value:match("^%s*(.-)%s*$") end
+    issecretvalue = function(value) return value == secret end
+    canaccessvalue = function(value) return value ~= secret end
+
+    local requested = false
+    local function request()
+        requested = true
+        if options.event then event() end
+    end
+    C_GuildInfo = options.legacy and {} or {GuildRoster = request}
+    GuildRoster = options.legacy and request or nil
+    dofile("wow_addon/GuildSyncForever/GuildSyncForever.lua")
+
+    return {
+        rows = rows,
+        timers = timers,
+        messages = messages,
+        requested = function() return requested end,
+        command = SlashCmdList.GUILDSYNCFOREVER,
+    }
+end
+
+local first = client({legacy = true})
+first.command("self")
+assert(first.requested())
+assert(not GuildSyncForeverDB.lastExport)
+table.insert(first.rows, row(ownKey, "one public note"))
+table.insert(first.rows, row("Player-123-OTHER", "another note"))
+first.timers[3]()
+local export = GuildSyncForeverDB.lastExport
+assert(export.version == 2 and export.game == "forever")
+assert(export.guildName == "Synthetic Forever Guild")
+assert(export.rosterSource == "client_cache")
+assert(export.exportTime == 1796845713 and #export.notes == 1)
+assert(export.notes[1].characterKey == ownKey)
+assert(export.notes[1].publicNote == "one public note")
+assert(not export.notes[1].officerNote)
+
+local event = client({event = true, rows = {
+    row(ownKey, ""),
+    row("Player-123-SECRET", secret),
+    row("Player-123-DUPLICATE", nil),
+    row("Player-123-DUPLICATE", "must be held"),
+    row("Player-123-VALID", "available note"),
+}})
+event.command("export")
+export = GuildSyncForeverDB.lastExport
+assert(event.requested() and export.rosterSource == "roster_update")
+assert(#export.notes == 2 and export.notes[1].publicNote == "")
+assert(export.notes[2].characterKey == "Player-123-VALID")
+
+local unavailable = client({rows = {row(ownKey, secret)}})
+unavailable.command("self")
+unavailable.timers[3]()
+unavailable.timers[8]()
+unavailable.timers[15]()
+unavailable.timers[16]()
+assert(not GuildSyncForeverDB.lastExport)
+assert(unavailable.messages[#unavailable.messages]:find("No readable public notes", 1, true))
+
+print("3 Forever GuildSync Lua contracts passed")

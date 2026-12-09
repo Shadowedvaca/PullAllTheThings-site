@@ -44,6 +44,28 @@ Place the `.bat` file in your startup folder.
 4. It parses the Lua data and uploads it to the guild API
 5. The server processes the data and updates the identity system
 
+## Forever public guild notes
+
+Install the repository's **GuildSyncForever** folder in the Forever client's
+AddOns folder. Run the companion with a separate Forever profile. Set
+`GUILD_SYNC_PROFILE` to `forever` and point `WOW_SAVED_VARIABLES_PATH` at that
+client's SavedVariables folder. Use the configured Forever guild key, region,
+and ruleset and that guild's notes upload credential. The protected Development
+endpoint also accepts HTTP Basic credentials through the optional companion
+settings. Store credentials in the local companion configuration.
+
+Use `/guildsyncforever self` for a one-character check or
+`/guildsyncforever export` for the readable public notes in the current
+roster. Reload or log out after the export to write `GuildSyncForever.lua`.
+The manual command requests the roster directly and can read cached data if
+no update event arrives. A cache export reports its source separately.
+
+The Forever profile saves an archive copy after receiving a matching
+completed website import. It keeps the game's SavedVariables file in place.
+The completion log shows updated, unchanged, unmatched, older, and
+conflicting notes. An unmatched character needs a verified membership in
+the configured guild before a later export can apply its note.
+
 ## Troubleshooting
 
 | Symptom | Fix |

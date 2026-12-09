@@ -180,6 +180,29 @@ Invite codes expire in 7 days. If it expires, click ✉ again.
 
 ---
 
+## Verifying a Forever guild notes import
+
+Use a Development or isolated test instance with a configured Forever guild
+scope. Provision the guild's notes-key digest and the verified character
+memberships through the approved guild setup process. A scope with no notes
+credential declines uploads, and an unverified or unmatched character stays
+out of the write set. Local integration fixtures show the required fields for
+an isolated rehearsal.
+
+Set up the companion's [Forever profile](../companion_app/README.md#forever-public-guild-notes).
+For the first check, log into a fixture character with a public note, keep
+the guild window closed, run `/guildsyncforever self`, and reload after the
+export. The companion logs a completed import and its row counts. Compare the
+note on the exact verified Forever membership and confirm the same-named
+Retail fixture still has its original note. A cache export establishes what
+the client could read on that run. A roster update is recorded separately.
+
+The scoped credential can read its latest completed receipt from
+`GET /api/guild-sync/addon-upload/v2/{scope_key}/status`. A receipt names the
+export time, roster source, completed time, and counts. Use an isolated
+fixture for the first write and keep note text and credentials out of shared
+logs or issue evidence.
+
 ## Managing the Roster
 
 **Rank changes:** Automatic player-rank and Discord guild-role reconciliation is

@@ -1,12 +1,31 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration 0188.**
+> **Canonical schema reference — current through migration forever_notes_scope.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
 ---
 
-## Schema Overview (current through migration 0188)
+## Scoped Forever public guild notes
+
+Migration `forever_notes_scope` adds four tables under `guild_identity`:
+
+- `guild_scopes` identifies a guild by game, region, and ruleset. Its optional
+  upload-key digest controls access to that guild's notes contract.
+- `scoped_characters` stores the game-specific character identity, including
+  the exact client character key within a game, region and ruleset.
+- `guild_memberships` connects guilds and characters. The notes importer
+  writes the public note and import timestamps only on a verified, current
+  membership whose character scope matches the guild.
+- `guild_note_imports` records terminal outcomes by guild and payload digest.
+  Repeated uploads return the original completion. Older observations and
+  conflicting observations with the same timestamp preserve the stored note.
+
+The migration leaves the existing Retail character rows and links in their
+legacy tables. Forever note uploads cannot set officer notes or rank fields.
+Verified bindings must be provisioned before accepting notes for a guild.
+
+## Schema Overview (current through migration forever_notes_scope)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 
