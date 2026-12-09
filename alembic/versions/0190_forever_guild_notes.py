@@ -1,13 +1,13 @@
 """Add scoped guild membership and public note import records.
 
-Revision ID: 0189_forever_notes
+Revision ID: forever_notes_scope
 Revises: 0188
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0189_forever_notes"
+revision = "forever_notes_scope"
 down_revision = "0188"
 branch_labels = None
 depends_on = None

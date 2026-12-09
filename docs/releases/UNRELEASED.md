@@ -28,7 +28,7 @@
 
 ## Deployment/Migrations
 
-- `0189_forever_notes` adds the scoped identity, membership, and import
+- `forever_notes_scope` adds the scoped identity, membership, and import
   evidence tables. Guild-specific configuration and verified membership
   records are required to enable the feed.
 
