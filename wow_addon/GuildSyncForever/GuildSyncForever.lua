@@ -1,0 +1,127 @@
+-- Public guild notes export for the Forever client.
+GuildSyncForeverDB = GuildSyncForeverDB or {}
+
+local pending
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("GUILD_ROSTER_UPDATE")
+
+local function say(message)
+    DEFAULT_CHAT_FRAME:AddMessage("[GuildSync Forever] " .. message)
+end
+
+local function readable(value)
+    if type(issecretvalue) == "function" and issecretvalue(value) then
+        return false
+    end
+    return type(canaccessvalue) ~= "function" or canaccessvalue(value)
+end
+
+local function text(value)
+    if readable(value) and type(value) == "string" then
+        return value
+    end
+end
+
+local function collect(onlySelf)
+    local count = GetNumGuildMembers()
+    if not readable(count) or type(count) ~= "number" then
+        return {}
+    end
+    local ownKey = onlySelf and text(UnitGUID("player"))
+    if onlySelf and not ownKey then
+        return {}
+    end
+
+    local notes, seen = {}, {}
+    for index = 1, count do
+        local _, _, _, _, _, _, rawNote, _, _, _, _, _, _, _, _, _, rawKey =
+            GetGuildRosterInfo(index)
+        local key = text(rawKey)
+        local note = text(rawNote)
+        if key and key:match("^Player%-%w[%w%-]*$") and (not onlySelf or key == ownKey) then
+            if seen[key] then
+                notes[key] = nil
+            else
+                seen[key] = true
+                notes[key] = note
+            end
+        end
+    end
+
+    local result = {}
+    for key, note in pairs(notes) do
+        table.insert(result, {characterKey = key, publicNote = note})
+    end
+    table.sort(result, function(a, b) return a.characterKey < b.characterKey end)
+    return result
+end
+
+local function export(ticket, source)
+    if pending ~= ticket then
+        return
+    end
+    local ok, notes = pcall(collect, ticket.onlySelf)
+    if not ok or #notes == 0 then
+        return
+    end
+
+    pending = nil
+    local exportTime = type(GetServerTime) == "function" and GetServerTime() or time()
+    GuildSyncForeverDB.lastExport = {
+        version = 2,
+        game = "forever",
+        guildName = ticket.guildName,
+        exportTime = exportTime,
+        rosterSource = source,
+        notes = notes,
+    }
+    say(string.format("Exported %d public notes from %s. Reload or log out to save.", #notes, source))
+end
+
+frame:SetScript("OnEvent", function()
+    if pending then
+        pending.sawEvent = true
+        export(pending, "roster_update")
+    end
+end)
+
+SLASH_GUILDSYNCFOREVER1 = "/guildsyncforever"
+SlashCmdList.GUILDSYNCFOREVER = function(message)
+    local command = strtrim(message):lower()
+    if command ~= "export" and command ~= "self" then
+        say("Use /guildsyncforever export for readable guild notes, or /guildsyncforever self for your own note.")
+        return
+    end
+
+    if not IsInGuild() then
+        say("This character does not have a guild roster.")
+        return
+    end
+    local guildName = text(GetGuildInfo("player"))
+    if not guildName or guildName == "" then
+        say("The client did not expose the guild name.")
+        return
+    end
+
+    local ticket = {guildName = guildName, onlySelf = command == "self", sawEvent = false}
+    pending = ticket
+    local request = C_GuildInfo and C_GuildInfo.GuildRoster
+    if type(request) ~= "function" then
+        request = GuildRoster
+    end
+    if type(request) == "function" then
+        pcall(request)
+    end
+
+    for _, delay in ipairs({3, 8, 15}) do
+        C_Timer.After(delay, function()
+            export(ticket, ticket.sawEvent and "roster_update" or "client_cache")
+        end)
+    end
+    C_Timer.After(16, function()
+        if pending == ticket then
+            pending = nil
+            say("No readable public notes arrived. Check your guild roster and retry.")
+        end
+    end)
+end

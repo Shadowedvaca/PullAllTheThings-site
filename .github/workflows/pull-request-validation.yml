@@ -13,7 +13,8 @@ concurrency:
 jobs:
   quality:
     name: Quality, migrations, tests, and build
-    runs-on: ubuntu-latest
+    # The recovery rehearsal needs the same PostgreSQL client major as its service.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -128,11 +129,28 @@ jobs:
           DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic current --check-heads
 
       - name: Rehearse backup restore and migration recovery
+        shell: bash
         run: |
+          set -euo pipefail
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          for client in pg_dump pg_restore; do
+            version="$("$client" --version)"
+            if [[ "$version" != "$client (PostgreSQL) 16."* ]]; then
+              echo "::error::Expected PostgreSQL 16 $client, found $version"
+              exit 1
+            fi
+            printf '%s\n' "$version"
+          done
           python scripts/rehearse_database_recovery.py \
             --database-url "$MIGRATION_DATABASE_URL" \
             --restore-database patt_recovery_ci \
             --archive artifacts/recovery/patt-recovery.dump
+
+      - name: Verify the Forever GuildSync Lua contract
+        run: |
+          sudo apt-get install -y lua5.1
+          luac5.1 -p wow_addon/GuildSyncForever/GuildSyncForever.lua
+          lua5.1 tests/lua/test_guildsync_forever.lua
 
       - name: Run full test suite with overall coverage gate
         run: |

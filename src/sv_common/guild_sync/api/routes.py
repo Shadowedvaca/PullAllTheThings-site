@@ -12,6 +12,13 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Header, Request
 from pydantic import BaseModel
 
+from sv_common.guild_sync.forever_notes import (
+    ForeverNoteExport,
+    ScopeKey,
+    apply_forever_notes,
+    latest_forever_note_import,
+)
+
 logger = logging.getLogger(__name__)
 
 guild_sync_router = APIRouter(prefix="/api/guild-sync", tags=["Guild Sync"])
@@ -180,6 +187,36 @@ async def addon_upload(
         "characters_received": len(payload.characters),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@guild_sync_router.post("/addon-upload/v2")
+async def forever_addon_upload(
+    payload: ForeverNoteExport,
+    pool: asyncpg.Pool = Depends(get_db_pool),
+    x_api_key: str | None = Header(default=None),
+):
+    """Return the completed result after the guild notes transaction commits."""
+    try:
+        result = await apply_forever_notes(pool, payload, x_api_key)
+    except PermissionError as exc:
+        raise HTTPException(401, "Invalid guild upload key") from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True, "status": "completed", "scope_key": payload.scope_key, "data": result}
+
+
+@guild_sync_router.get("/addon-upload/v2/{scope_key}/status")
+async def forever_addon_upload_status(
+    scope_key: ScopeKey,
+    pool: asyncpg.Pool = Depends(get_db_pool),
+    x_api_key: str | None = Header(default=None),
+):
+    """Show the latest completed upload for this credential's guild."""
+    try:
+        result = await latest_forever_note_import(pool, scope_key, x_api_key)
+    except PermissionError as exc:
+        raise HTTPException(401, "Invalid guild upload key") from exc
+    return {"ok": True, "scope_key": scope_key, "data": result}
 
 
 async def _process_addon_direct(pool: asyncpg.Pool, characters: list[dict]):

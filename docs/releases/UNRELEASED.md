@@ -2,24 +2,44 @@
 
 ## Highlights
 
-- No work has accumulated after selection of the 0.24.5 release candidate.
+- Added a guild-scoped Forever public notes feed with a dedicated companion
+  profile and completed-import evidence. This slice supports the notes work
+  tracked by #116 and #120.
 
 ## Fixes/Changes
 
-- Later changes will be recorded here before release reconciliation.
+- The Forever addon requests roster data from its manual command and can
+  export publicly readable notes from the client cache when an event is
+  unavailable. The export records its roster source and each character key.
+- The website accepts note updates only for verified, active memberships
+  in the configured Forever guild. It holds unmatched characters, older
+  exports, and conflicting values with the same timestamp.
+- The companion records and archives a matching completed website result.
+  The Retail addon contract and legacy character records keep their
+  existing behavior.
 
 ## Validation
 
-- No later validation evidence has been recorded.
+- Isolated validation covers same-named Retail and Forever characters, wrong
+  guild credentials, unverified and removed characters, stale exports,
+  retries, and the companion completion contract.
+- The Lua contract tests exercise the manual closed-window request and
+  cache fallback in a controlled runtime.
 
 ## Deployment/Migrations
 
-- No later deployment or migration impact has been recorded.
+- `0189_forever_notes` adds the scoped identity, membership, and import
+  evidence tables. Guild-specific configuration and verified membership
+  records are required to enable the feed.
 
 ## Rollback
 
-- Reconcile the rollback plan when later work is added.
+- Disable the guild's notes credential or revert the scoped application
+  changes through the normal rollback process. A schema downgrade discards
+  the scoped tables, so preserve their data before an approved downgrade.
 
 ## Known Limitations
 
-- No additional limitations have been accepted after the 0.24.5 release candidate.
+- This slice covers public notes and completion evidence. Generalized guild
+  setup, full roster authority, player linking, and rank or Discord automation
+  use their existing follow-up issues.
