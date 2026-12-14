@@ -2,24 +2,24 @@
 
 ## Highlights
 
-- No work has accumulated after selection of the 0.24.5 release candidate.
+- Export a saved WoW Forever diagnostic snapshot to local JSON for use by other tools. The export keeps guild scope, source, capture time, and the observed display name. Guild member notes require explicit inclusion.
 
 ## Fixes/Changes
 
-- Later changes will be recorded here before release reconciliation.
+- Add a standalone companion command, a versioned JSON schema, and a synthetic example for the single-character diagnostic used in #175, part of #174.
 
 ## Validation
 
-- No later validation evidence has been recorded.
+- Passed 36 focused Windows tests. Python JSON Schema validation and PowerShell parsing confirmed the sample and owner-approved Forever capture. The saved capture was unchanged, and the JSON withheld its member note. Authenticated Blizzard coverage remains under #115.
 
 ## Deployment/Migrations
 
-- No later deployment or migration impact has been recorded.
+- Local Python companion command. No website runtime, configuration, migration, or deployment change.
 
 ## Rollback
 
-- Reconcile the rollback plan when later work is added.
+- Stop using the local export command or revert its commit. Input SavedVariables, prior exports, and upload configuration stay intact.
 
 ## Known Limitations
 
-- No additional limitations have been accepted after the 0.24.5 release candidate.
+- The supported diagnostic is partial and carries display names without verified provider IDs. Region and ruleset are supplied by the operator. The dedicated Forever notes upload has a separate format.

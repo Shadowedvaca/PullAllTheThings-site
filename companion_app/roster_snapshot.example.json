@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "game": "wow-forever",
+  "region": "us",
+  "ruleset": "normal",
+  "guild": {
+    "name": "Example Guild"
+  },
+  "snapshot": {
+    "observed_at": "2026-12-11T07:43:33Z",
+    "source": "guildsync-forever-diagnostic",
+    "roster_source": "roster_event",
+    "partial": true
+  },
+  "characters": [
+    {
+      "identity": {
+        "display_name": "Sample Member",
+        "kind": "display_name"
+      },
+      "member_note": {
+        "status": "withheld"
+      }
+    }
+  ]
+}
