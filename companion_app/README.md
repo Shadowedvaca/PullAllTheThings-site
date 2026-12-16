@@ -53,3 +53,39 @@ Place the `.bat` file in your startup folder.
 | "Invalid API key" | Check `GUILD_SYNC_API_KEY` in `.env` |
 | Data not updating | Do `/reload` or log out after exporting to flush SavedVariables to disk |
 | Seeing stale data | Run `/guildsync force` in WoW to bypass the 6-hour cooldown |
+
+## Export a saved Forever diagnostic snapshot as JSON
+
+For the Forever diagnostic addon used in the guild notes trace, run
+`/guildsync force`, wait for the successful export message, then run
+`/reload` to save the result. The diagnostic saves the current character
+only, and it leaves the previous snapshot in place when it cannot read the
+current row or note. Check the export message before converting the file.
+
+From the repository root, use Python 3.11 or later. Supply the correct region
+and ruleset for the game client that produced the file.
+
+```powershell
+python -m companion_app.export_roster_json "C:\path\to\_forever_\WTF\Account\ACCOUNT\SavedVariables\GuildSync.lua" "C:\path\to\forever-roster.json" --region us --ruleset normal
+```
+
+Choose a new output filename on a local filesystem that supports hard links,
+such as NTFS. The command reads the SavedVariables file and writes UTF-8 JSON
+without starting the watcher or connecting to a service. It keeps the input
+file intact. Add `--include-member-notes` only when the note is intended for
+the people or tools receiving the file. Keep officer notes out of the export.
+
+See the [JSON schema](roster_snapshot.schema.json) and
+[synthetic example](roster_snapshot.example.json). Both use schema version 1.
+
+| Field | Meaning |
+| --- | --- |
+| `game`, `region`, `ruleset`, `guild.name` | Scope of the observation. The operator supplies the region and ruleset. The saved file supplies the guild name without a guild ID. |
+| `snapshot.observed_at` | UTC capture time recorded by the addon, which can be older than the file's modification time. |
+| `snapshot.roster_source` | `roster_event` from a roster update or `client_cache` from a cache read. |
+| `snapshot.partial` | Always `true` for this single-character diagnostic. |
+| `characters[].identity` | The observed display name. It carries no verified game or Blizzard ID. Keep the enclosing scope with the display name and avoid merging records on name alone. |
+| `characters[].member_note` | `withheld` by default. With explicit inclusion it is `observed` with a value, `empty` for a saved blank string, or `unavailable` when the snapshot has no readable value. |
+
+This command accepts the `forever-note-trace` diagnostic format. The Retail
+watcher and the dedicated Forever notes upload format have separate contracts.
