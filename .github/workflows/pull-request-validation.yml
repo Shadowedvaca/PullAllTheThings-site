@@ -146,6 +146,13 @@ jobs:
             --restore-database patt_recovery_ci \
             --archive artifacts/recovery/patt-recovery.dump
 
+      - name: Verify the Forever roster addon
+        run: |
+          sudo apt-get install -y lua5.1
+          luac5.1 -p wow_addon/ForeverRosterExport/Config.lua
+          luac5.1 -p wow_addon/ForeverRosterExport/ForeverRosterExport.lua
+          lua5.1 tests/lua/test_forever_roster_export.lua
+
       - name: Run full test suite with overall coverage gate
         run: |
           python -m pytest tests/unit tests/integration tests/regression -q \
