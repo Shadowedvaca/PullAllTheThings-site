@@ -21,18 +21,20 @@ class LuaParser:
     """
 
     @staticmethod
-    def parse_file(filepath: str) -> dict:
+    def parse_file(filepath: str, *, table_name: str = "GuildSyncDB") -> dict:
         """Parse a SavedVariables .lua file and return as Python dict."""
         with open(filepath, "r", encoding="utf-8") as f:
             content = f.read()
 
         # Find the main assignment: GuildSyncDB = { ... }
-        match = re.search(r"GuildSyncDB\s*=\s*(\{.*\})\s*$", content, re.DOTALL)
+        match = re.search(rf"^\s*{re.escape(table_name)}\s*=\s*(\{{.*\}})\s*\Z", content, re.MULTILINE | re.DOTALL)
         if not match:
-            raise ValueError("Could not find GuildSyncDB table in file")
+            raise ValueError(f"Could not find {table_name} table in file")
 
         table_str = match.group(1)
-        result, _ = LuaParser._parse_value(table_str, 0)
+        result, end = LuaParser._parse_value(table_str, 0)
+        if end != len(table_str):
+            raise ValueError("Unexpected data after SavedVariables table")
         return result
 
     @staticmethod
@@ -145,7 +147,7 @@ class LuaParser:
             pos = LuaParser._skip_whitespace_and_comments(s, pos)
 
             if pos >= len(s):
-                break
+                raise ValueError("Unterminated table")
 
             if s[pos] == "}":
                 pos += 1

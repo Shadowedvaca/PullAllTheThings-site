@@ -89,3 +89,36 @@ See the [JSON schema](roster_snapshot.schema.json) and
 
 This command accepts the `forever-note-trace` diagnostic format. The Retail
 watcher and the dedicated Forever notes upload format have separate contracts.
+
+## Automatically export the Forever guild roster
+
+Install the `wow_addon/ForeverRosterExport` folder in the Forever client's
+`Interface\AddOns` folder. Set up the desktop companion once with the exact
+guild name, game scope, SavedVariables path, and desired JSON destination.
+Run this command from the repository root with Python 3.11 or later.
+
+```powershell
+python -m companion_app.watch_forever_roster "C:\path\to\_forever_\WTF\Account\ACCOUNT\SavedVariables\ForeverRosterExport.lua" "C:\path\to\forever-roster.json" --guild "Example Guild" --region us --ruleset normal
+```
+
+For automatic Windows startup, save that command in a `.cmd` file with
+`cd /d C:\path\to\PullAllTheThings-site` on the preceding line and place a
+shortcut to it in `shell:startup`. Use a local destination folder that
+already exists and supports hard links, such as NTFS. The watcher keeps one
+latest JSON file per configured guild and scope. Start with a fresh filename.
+
+The addon requests the roster after login and every five minutes, and captures
+it when the client signals an update. The companion checks for saved changes
+every two seconds. WoW writes SavedVariables during normal logout, exit, or UI
+reload. The JSON refreshes when that write arrives.
+
+Automatic snapshots use schema version 2 in the same
+[JSON schema](roster_snapshot.schema.json) and include
+`snapshot.reported_members`. A snapshot is partial when the number of unique,
+readable rows is below the count reported by the client. Duplicate display
+names are omitted as ambiguous. The output is scoped by the configured game,
+region, ruleset, and exact guild name.
+
+To include readable guild member notes, enable `includeMemberNotes` in the
+addon's `Config.lua` and add `--include-member-notes` to the watcher.
+Officer notes are excluded.

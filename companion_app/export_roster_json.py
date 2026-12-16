@@ -19,6 +19,26 @@ _REGIONS = ("us", "eu", "kr", "tw", "cn")
 _RULESETS = ("normal", "pvp", "roleplay", "roleplay-pvp")
 
 
+def observation_time(export_time):
+    if type(export_time) is not int or export_time <= 0:
+        raise ValueError("The export has no valid observation time.")
+    try:
+        observed_at = datetime.fromtimestamp(export_time, timezone.utc)
+    except (OverflowError, OSError, ValueError) as exc:
+        raise ValueError("The export has no valid observation time.") from exc
+    return observed_at.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def member_note(note, include_member_notes):
+    if not include_member_notes:
+        return {"status": "withheld"}
+    if note == "":
+        return {"status": "empty"}
+    if isinstance(note, str):
+        return {"status": "observed", "value": note}
+    return {"status": "unavailable"}
+
+
 def build_document(data, *, region, ruleset, include_member_notes=False):
     """Convert a known diagnostic snapshot without copying any raw tables."""
     export = data.get("lastExport") if isinstance(data, dict) else None
@@ -36,14 +56,7 @@ def build_document(data, *, region, ruleset, include_member_notes=False):
     if not isinstance(roster_source, str) or roster_source not in _ROSTER_SOURCES:
         raise ValueError("The export has no recognized roster source.")
 
-    export_time = export.get("exportTime")
-    if type(export_time) is not int or export_time <= 0:
-        raise ValueError("The export has no valid observation time.")
-    try:
-        observed_at = datetime.fromtimestamp(export_time, timezone.utc)
-    except (OverflowError, OSError, ValueError) as exc:
-        raise ValueError("The export has no valid observation time.") from exc
-    observed_at = observed_at.isoformat(timespec="seconds").replace("+00:00", "Z")
+    observed_at = observation_time(export.get("exportTime"))
     if export.get("exportTimeISO") != observed_at:
         raise ValueError("The timestamps in the export disagree.")
 
@@ -57,16 +70,6 @@ def build_document(data, *, region, ruleset, include_member_notes=False):
     name = character.get("name") if isinstance(character, dict) else None
     if not isinstance(name, str) or not name.strip():
         raise ValueError("The roster row has no display name.")
-
-    note = character.get("note")
-    if not include_member_notes:
-        member_note = {"status": "withheld"}
-    elif note == "":
-        member_note = {"status": "empty"}
-    elif isinstance(note, str):
-        member_note = {"status": "observed", "value": note}
-    else:
-        member_note = {"status": "unavailable"}
 
     return {
         "schema_version": 1,
@@ -83,14 +86,14 @@ def build_document(data, *, region, ruleset, include_member_notes=False):
         "characters": [
             {
                 "identity": {"display_name": name, "kind": "display_name"},
-                "member_note": member_note,
+                "member_note": member_note(character.get("note"), include_member_notes),
             }
         ],
     }
 
 
-def write_document(output, document):
-    """Publish a complete file without replacing any existing destination."""
+def write_document(output, document, *, replace=False):
+    """Publish a complete JSON file and replace only when authorized by the caller."""
     serialized = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
     temporary_path = None
     try:
@@ -99,10 +102,13 @@ def write_document(output, document):
         ) as temporary_file:
             temporary_path = Path(temporary_file.name)
             temporary_file.write(serialized)
-        os.link(temporary_path, output)
+        if replace:
+            os.replace(temporary_path, output)
+        else:
+            os.link(temporary_path, output)
     finally:
         if temporary_path is not None:
-            temporary_path.unlink()
+            temporary_path.unlink(missing_ok=True)
 
 
 def main(argv=None):
