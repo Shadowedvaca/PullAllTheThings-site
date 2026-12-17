@@ -58,3 +58,30 @@ def test_member_login_cookie_identity_and_logout(
     page.goto(f"{live_test_url}/api/v1/auth/me")
     assert page.locator("body").text_content() is not None
     assert "Not authenticated" in page.locator("body").text_content()
+
+
+
+def test_website_rank_change_requires_a_new_login(
+    page: Page, live_test_url: str, e2e_database
+) -> None:
+    from sv_common.db.models import GuildRank
+
+    login_url = f"{live_test_url}/login?next=/api/v1/auth/me"
+    account_url = f"{live_test_url}/api/v1/auth/me"
+    page.goto(login_url)
+    page.locator("#discord_username").fill("synthetic-member")
+    page.locator("#password").fill("synthetic-password")
+    page.get_by_role("button", name="Sign In").click()
+    expect(page).to_have_url(account_url)
+    expect(page.locator("body")).to_contain_text("Synthetic Member")
+
+    e2e_database.player.guild_rank = GuildRank(id=3, name="Veteran", level=3)
+    e2e_database.player.guild_rank_id = 3
+    assert page.request.get(account_url).status == 401
+
+    page.goto(login_url)
+    page.locator("#discord_username").fill("synthetic-member")
+    page.locator("#password").fill("synthetic-password")
+    page.get_by_role("button", name="Sign In").click()
+    expect(page).to_have_url(account_url)
+    expect(page.locator("body")).to_contain_text("Veteran")

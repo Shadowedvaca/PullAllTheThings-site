@@ -165,6 +165,56 @@ class TestGetGuildRoster:
         assert "Unknown" in roster[0].character_class
 
 
+class TestVerifiedFullRoster:
+    async def test_missing_profile_keeps_raw_rank_and_verified_membership(self, client):
+        client._http_client.get = AsyncMock(
+            side_effect=[
+                _make_response(200, {"members": [self._entry(1, "Fixturemain", 5)]}),
+                _make_response(404),
+            ]
+        )
+
+        snapshot = await client.sync_full_roster()
+
+        assert snapshot.hold_reason is None
+        assert snapshot.guild == "retail:us:senjin:pull-all-the-things"
+        assert len(snapshot.characters) == 1
+        assert snapshot.characters[0].blizzard_character_id == 1
+        assert snapshot.characters[0].guild_rank == 5
+
+    @pytest.mark.parametrize(
+        ("members", "reason"),
+        [
+            ([], "empty_or_incomplete"),
+            ([{"character": {"name": "Fixturemain"}}], "empty_or_incomplete"),
+            ([(1, "Fixturemain", 2), (1, "Fixturealt", 1)], "ambiguous_identity"),
+            ([(1, "Fixturemain", 2), (2, "fixturemain", 1)], "ambiguous_identity"),
+            ([(None, "Fixturemain", 2)], "ambiguous_identity"),
+            ([(1, "Fixturemain", None)], "invalid_rank"),
+        ],
+    )
+    async def test_incomplete_duplicate_or_invalid_roster_is_held(self, client, members, reason):
+        payload = [self._entry(*member) if isinstance(member, tuple) else member for member in members]
+        client._http_client.get = AsyncMock(return_value=_make_response(200, {"members": payload}))
+
+        snapshot = await client.sync_full_roster()
+
+        assert snapshot.hold_reason == reason
+        assert snapshot.characters == []
+        client._http_client.get.assert_awaited_once()
+
+    @staticmethod
+    def _entry(character_id, name, rank):
+        return {
+            "character": {
+                "id": character_id,
+                "name": name,
+                "realm": {"slug": "synthetic", "name": "Synthetic"},
+            },
+            "rank": rank,
+        }
+
+
 class TestGetCharacterProfile:
     async def test_parse_character_profile(self, client):
         """Full profile response is parsed correctly."""

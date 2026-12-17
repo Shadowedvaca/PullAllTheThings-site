@@ -89,20 +89,30 @@ async def trigger_blizzard_sync(
     # Scheduler not available — run directly
     async def _run_direct():
         try:
+            from sv_common.config_cache import get_site_config
             from sv_common.guild_sync.blizzard_client import BlizzardClient
             from sv_common.guild_sync.db_sync import sync_blizzard_roster
             from sv_common.guild_sync.sync_logger import SyncLogEntry
 
+            site = get_site_config()
             client = BlizzardClient(
                 client_id=os.environ["BLIZZARD_CLIENT_ID"],
                 client_secret=os.environ["BLIZZARD_CLIENT_SECRET"],
+                realm_slug=site.get("home_realm_slug")
+                or os.environ.get("GUILD_REALM_SLUG", "senjin"),
+                guild_slug=site.get("guild_name_slug")
+                or os.environ.get("GUILD_NAME_SLUG", "pull-all-the-things"),
             )
             await client.initialize()
             try:
                 async with SyncLogEntry(pool, "blizzard_api") as log:
-                    characters = await client.sync_full_roster()
-                    stats = await sync_blizzard_roster(pool, characters)
+                    roster = await client.sync_full_roster()
+                    stats = await sync_blizzard_roster(
+                        pool, roster.characters, roster=roster, rank_log_id=log.log_id
+                    )
                     log.stats = stats
+                    if stats.get("rank_held"):
+                        raise RuntimeError(f"Retail roster held: {stats['rank_held']}")
                     logger.info("Direct Blizzard sync complete: %s", stats)
             finally:
                 await client.close()

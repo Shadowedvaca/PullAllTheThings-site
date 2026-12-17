@@ -17,6 +17,7 @@ from .identity_engine import (
     _extract_note_key,
     _find_discord_for_key,
     _note_still_matches_player,
+    initial_website_rank,
 )
 from .integrity_checker import upsert_note_alias
 
@@ -177,15 +178,7 @@ async def mitigate_orphan_discord(pool: asyncpg.Pool, issue_row: dict) -> bool:
             return False
 
         display = du_row["display_name"] or du_row["username"]
-        char_rank_ids = [c["guild_rank_id"] for c in matched_chars if c.get("guild_rank_id")]
-        best_rank_id = None
-        if char_rank_ids:
-            best_rank_id = await conn.fetchval(
-                """SELECT id FROM common.guild_ranks
-                   WHERE id = ANY($1::int[])
-                   ORDER BY level DESC LIMIT 1""",
-                char_rank_ids,
-            )
+        best_rank_id = await initial_website_rank(conn, matched_chars)
 
         async with conn.transaction():
             player_id = await conn.fetchval(
@@ -220,86 +213,6 @@ async def mitigate_orphan_discord(pool: asyncpg.Pool, issue_row: dict) -> bool:
             display, player_id, du_row["username"], len(matched_chars),
         )
         return True
-
-
-async def mitigate_role_mismatch(pool: asyncpg.Pool, issue_row: dict) -> bool:
-    """
-    Update Discord role to match in-game rank via bot.
-
-    Requires the Discord bot to be running and the expected_discord_role in details.
-    """
-    import discord as discord_lib
-    from sv_common.discord.bot import get_bot
-    from sv_common.guild_sync.discord_sync import DISCORD_TO_INGAME_RANK
-
-    discord_member_id = issue_row.get("discord_member_id")
-    details = issue_row.get("details") or {}
-    expected_role = details.get("expected_discord_role")
-
-    if not discord_member_id or not expected_role:
-        logger.warning(
-            "role_mismatch issue %d missing discord_member_id or expected_discord_role",
-            issue_row["id"],
-        )
-        return False
-
-    bot = get_bot()
-    if not bot or bot.is_closed():
-        logger.warning("Discord bot not running — cannot mitigate role_mismatch")
-        return False
-
-    now = datetime.now(timezone.utc)
-
-    async with pool.acquire() as conn:
-        du_row = await conn.fetchrow(
-            "SELECT discord_id FROM guild_identity.discord_users WHERE id = $1",
-            discord_member_id,
-        )
-        if not du_row:
-            return False
-
-        try:
-            from guild_portal.config import get_settings
-            settings = get_settings()
-            if not settings.discord_guild_id:
-                return False
-
-            guild = bot.get_guild(int(settings.discord_guild_id))
-            if not guild:
-                return False
-
-            member = guild.get_member(int(du_row["discord_id"]))
-            if not member:
-                return False
-
-            target_role = discord_lib.utils.get(guild.roles, name=expected_role)
-            if not target_role:
-                logger.warning("Discord role '%s' not found in guild", expected_role)
-                return False
-
-            # Remove existing guild rank roles and add the correct one
-            old_rank_roles = [r for r in member.roles if r.name in DISCORD_TO_INGAME_RANK]
-            await member.remove_roles(*old_rank_roles, reason="Data Quality: role_mismatch fix")
-            await member.add_roles(target_role, reason="Data Quality: role_mismatch fix")
-
-            await conn.execute(
-                """UPDATE guild_identity.audit_issues SET
-                    resolved_at = $1, resolved_by = 'mitigate_role_mismatch:discord_updated'
-                   WHERE id = $2""",
-                now, issue_row["id"],
-            )
-            logger.info(
-                "role_mismatch: updated Discord role for user %s to '%s'",
-                du_row["discord_id"], expected_role,
-            )
-            return True
-
-        except Exception as exc:
-            logger.error(
-                "role_mismatch mitigation failed for discord_member_id %d: %s",
-                discord_member_id, exc,
-            )
-            return False
 
 
 async def run_auto_mitigations(pool: asyncpg.Pool) -> dict:

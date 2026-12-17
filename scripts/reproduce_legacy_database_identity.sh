@@ -15,6 +15,15 @@ deployment_sha="$6"
 failed_dir="$backup_dir/hard-coded-identity"
 corrected_dir="$backup_dir/application-url-derived-identity"
 
+expected_revision="$(
+  docker compose -f "$compose_file" exec -T "$app_service" alembic heads |
+    awk '$NF == "(head)" { print $1 }'
+)"
+if [[ ! "$expected_revision" =~ ^[[:alnum:]_-]+$ ]]; then
+  echo "Expected one Alembic head in the recovery application image" >&2
+  exit 1
+fi
+
 mkdir -p "$failed_dir" "$corrected_dir"
 
 # Recreate only the container metadata with the new defaults while preserving
@@ -95,7 +104,7 @@ test -n "$archive"
 test -s "$archive"
 test -s "$manifest"
 grep -Fqx "database=patt_recovery" "$manifest"
-grep -Fqx "alembic_revision=0188" "$manifest"
+grep -Fqx "alembic_revision=$expected_revision" "$manifest"
 grep -Fqx "restore_authority=explicit_required" "$manifest"
 grep -Fqx "automatic_database_downgrade=false" "$manifest"
 

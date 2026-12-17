@@ -156,6 +156,7 @@ CREATE TABLE guild_identity.specializations (
 
 ```sql
 -- WoW characters from guild roster (Blizzard API + GuildSync addon)
+-- 0189 adds wow_rank_observation JSONB for the latest accepted Retail rank.
 -- Ownership tracked via player_characters bridge, NOT a direct person_id FK
 CREATE TABLE guild_identity.wow_characters (
     id SERIAL PRIMARY KEY,
@@ -227,6 +228,7 @@ CREATE TABLE guild_identity.players (
     website_user_id INTEGER UNIQUE REFERENCES common.users(id),
     guild_rank_id INTEGER REFERENCES common.guild_ranks(id),
     guild_rank_source VARCHAR(20),       -- 'wow_character', 'discord', 'admin_override'
+    wow_rank_decision JSONB,             -- 0189, latest proposed and effective Retail rank
     main_character_id INTEGER REFERENCES guild_identity.wow_characters(id),
     main_spec_id INTEGER REFERENCES guild_identity.specializations(id),
     offspec_character_id INTEGER REFERENCES guild_identity.wow_characters(id),
@@ -262,7 +264,7 @@ CREATE TABLE guild_identity.player_note_aliases (
     UNIQUE(player_id, alias)
 );
 
--- Self-service character claim/unclaim audit log
+-- Player audit log for character claims, unclaims, and officer rank reviews
 CREATE TABLE guild_identity.player_action_log (
     id SERIAL PRIMARY KEY,
     player_id INTEGER NOT NULL REFERENCES guild_identity.players(id) ON DELETE CASCADE,
@@ -545,6 +547,7 @@ CREATE TABLE guild_identity.audit_issues (
 );
 
 -- Sync operation logs
+-- 0189 adds rank_guild, rank_observed_at, rank_status and rank_reason for Retail.
 CREATE TABLE guild_identity.sync_log (
     id SERIAL PRIMARY KEY,
     source VARCHAR(30) NOT NULL,         -- blizzard_api, addon_upload, discord_sync, crafting_sync

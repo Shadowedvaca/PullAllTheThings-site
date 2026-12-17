@@ -3,6 +3,7 @@
 import logging
 import re
 from datetime import datetime, timezone
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -13,12 +14,13 @@ from sqlalchemy.orm import selectinload
 
 from guild_portal.deps import get_db, get_page_member
 from guild_portal.nav import get_min_rank_for_screen, load_nav_items
-from guild_portal.services import campaign_service, vote_service
+from guild_portal.services import campaign_service, rank_audit, vote_service
 from guild_portal.templating import templates
 from sv_common.db.models import (
     AuditIssue, DiscordUser, GuildRank, Player, PlayerActionLog,
     ScreenPermission, Specialization, User, WowCharacter, PlayerCharacter,
 )
+from sv_common.guild_sync.retail_ranks import privileged_website_rank_level
 from sv_common.identity import members as member_service
 
 logger = logging.getLogger(__name__)
@@ -102,22 +104,31 @@ async def _compute_best_rank(db: AsyncSession, player_id: int) -> "tuple[GuildRa
       1. Highest rank across all linked WoW characters (primary source of truth)
       2. Discord user's highest_guild_role (fallback — only if no characters have ranks)
 
-    Does NOT override admin_override source — callers must check.
+    Use the dedicated rank review for privileged website changes and overrides.
     """
     p_result = await db.execute(
         select(Player)
-        .options(selectinload(Player.discord_user), selectinload(Player.characters))
+        .options(
+            selectinload(Player.discord_user),
+            selectinload(Player.characters),
+            selectinload(Player.guild_rank),
+        )
         .where(Player.id == player_id)
     )
     p = p_result.scalar_one_or_none()
-    if not p:
+    privileged_level = privileged_website_rank_level()
+    if not p or p.guild_rank_source == "admin_override":
+        return None, None
+    if p.guild_rank and p.guild_rank.level >= privileged_level:
         return None, None
 
     # WoW character ranks are primary source of truth
     if p.characters:
         char_ids = [pc.character_id for pc in p.characters]
         chars_result = await db.execute(
-            select(WowCharacter).where(WowCharacter.id.in_(char_ids))
+            select(WowCharacter).where(
+                WowCharacter.id.in_(char_ids), WowCharacter.in_guild, WowCharacter.removed_at.is_(None)
+            )
         )
         chars = list(chars_result.scalars().all())
         rank_ids = {c.guild_rank_id for c in chars if c.guild_rank_id}
@@ -127,7 +138,10 @@ async def _compute_best_rank(db: AsyncSession, player_id: int) -> "tuple[GuildRa
             )
             char_ranks = list(ranks_result.scalars().all())
             if char_ranks:
-                return max(char_ranks, key=lambda r: r.level), "wow_character"
+                best = max(char_ranks, key=lambda r: r.level)
+                if best.level >= privileged_level:
+                    return None, None
+                return best, "wow_character"
 
     # Discord is fallback only (no linked characters with a known rank)
     if p.discord_user and p.discord_user.highest_guild_role:
@@ -137,7 +151,7 @@ async def _compute_best_rank(db: AsyncSession, player_id: int) -> "tuple[GuildRa
             )
         )
         dr = dr_result.scalar_one_or_none()
-        if dr:
+        if dr and dr.level < privileged_level:
             return dr, "discord_sync"
 
     return None, None
@@ -1735,7 +1749,7 @@ async def admin_raid_tools(
 @router.get("/audit-log", response_class=HTMLResponse)
 async def admin_audit_log(
     request: Request,
-    show: str = "open",  # "open", "resolved", or "claims"
+    show: str = "open",  # "open", "resolved", "claims", or "rank_reviews"
     db: AsyncSession = Depends(get_db),
 ):
     player = await _require_admin(request, db)
@@ -1744,10 +1758,16 @@ async def admin_audit_log(
 
     issues = []
     claims = []
+    rank_reviews = []
 
-    if show == "claims":
+    if show == "rank_reviews":
+        if not rank_audit.can_review_ranks(player):
+            return HTMLResponse("Officer access required.", status_code=403)
+        rank_reviews = await rank_audit.rank_review_history(db)
+    elif show == "claims":
         claims_result = await db.execute(
             select(PlayerActionLog)
+            .where(PlayerActionLog.action.not_in(rank_audit.AUDIT_ACTIONS))
             .options(
                 selectinload(PlayerActionLog.player),
                 selectinload(PlayerActionLog.character),
@@ -1777,6 +1797,8 @@ async def admin_audit_log(
     ctx.update({
         "issues": issues,
         "claims": claims,
+        "rank_reviews": rank_reviews,
+        "rank_review_actions": rank_audit.AUDIT_ACTIONS,
         "show": show,
     })
     return templates.TemplateResponse("admin/audit_log.html", ctx)
@@ -1803,17 +1825,35 @@ async def admin_crafting_sync(
 @router.get("/data-quality", response_class=HTMLResponse)
 async def admin_data_quality(
     request: Request,
+    rank_review: bool = False,
+    player_id: int | None = None,
+    show: str = "discrepancies",
+    recorded: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
     from sv_common.guild_sync.rules import RULES
 
     player = await _require_admin(request, db)
     if player is None:
-        return _redirect_login("/admin/data-quality")
+        next_url = request.url.path
+        if request.url.query:
+            next_url += f"?{request.url.query}"
+        return _redirect_login(quote(next_url, safe="/"))
+
+    can_review_ranks = rank_audit.can_review_ranks(player)
+    reviews = []
+    if rank_review:
+        if not can_review_ranks:
+            return HTMLResponse("Officer access required.", status_code=403)
+        reviews = await rank_audit.load_rank_reviews(db, player_id)
+        if player_id is not None and not reviews:
+            return HTMLResponse("Rank review not found.", status_code=404)
+        if player_id is None and show != "all":
+            reviews = [review for review in reviews if review.status != "Verified"]
 
     pool = getattr(request.app.state, "guild_sync_pool", None)
-    rules_with_stats = []
     recent_issues = []
+    stats_by_type = {}
 
     if pool:
         async with pool.acquire() as conn:
@@ -1845,22 +1885,63 @@ async def admin_data_quality(
             )
             recent_issues = [dict(r) for r in recent_rows]
 
-        for issue_type, rule in RULES.items():
-            s = stats_by_type.get(issue_type)
-            rules_with_stats.append({
-                "rule": rule,
-                "open_count": s["open_count"] if s else 0,
-                "resolved_30d": s["resolved_30d"] if s else 0,
-                "last_triggered": s["last_triggered"] if s else None,
-            })
+    visible_rules = RULES.items() if pool else [("role_mismatch", RULES["role_mismatch"])]
+    rules_with_stats = []
+    for issue_type, rule in visible_rules:
+        stats = stats_by_type.get(issue_type)
+        rules_with_stats.append({
+            "rule": rule,
+            "open_count": stats["open_count"] if stats else 0,
+            "resolved_30d": stats["resolved_30d"] if stats else 0,
+            "last_triggered": stats["last_triggered"] if stats else None,
+        })
 
     ctx = await _base_ctx(request, player, db)
     ctx.update({
         "rules_with_stats": rules_with_stats,
         "recent_issues": recent_issues,
         "pool_available": pool is not None,
+        "can_review_ranks": can_review_ranks,
+        "rank_review": rank_review,
+        "reviews": reviews,
+        "actions": rank_audit.REVIEW_ACTIONS,
+        "audit_actions": rank_audit.AUDIT_ACTIONS,
+        "show": show,
+        "player_id": player_id,
+        "recorded": recorded,
     })
     return templates.TemplateResponse("admin/data_quality.html", ctx)
+
+
+@router.get("/data-quality/rank-review", include_in_schema=False)
+async def legacy_rank_review(request: Request):
+    query = urlencode({**request.query_params, "rank_review": "true"})
+    return RedirectResponse(
+        url=f"/admin/data-quality?{query}#rule-role_mismatch", status_code=302
+    )
+
+
+@router.post("/data-quality/rank-review/{player_id}")
+async def admin_record_rank_review(
+    request: Request,
+    player_id: int,
+    action: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+):
+    actor = await _require_admin(request, db)
+    if not rank_audit.can_review_ranks(actor):
+        return HTMLResponse("Officer access required.", status_code=403)
+    if action not in rank_audit.REVIEW_ACTIONS:
+        return HTMLResponse("Unknown rank review action.", status_code=400)
+    if not await rank_audit.record_rank_review(db, actor, player_id, action):
+        return HTMLResponse("Rank review not found.", status_code=404)
+    return RedirectResponse(
+        url=(
+            f"/admin/data-quality?rank_review=true&player_id={player_id}"
+            "&recorded=true#rule-role_mismatch"
+        ),
+        status_code=303,
+    )
 
 
 @router.post("/data-quality/scan")

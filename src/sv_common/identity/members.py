@@ -78,10 +78,12 @@ async def create_player(
 
 
 async def update_player(db: AsyncSession, player_id: int, **kwargs) -> Player:
-    result = await db.execute(select(Player).where(Player.id == player_id))
+    result = await db.execute(select(Player).where(Player.id == player_id).with_for_update())
     player = result.scalar_one_or_none()
     if player is None:
         raise ValueError(f"Player {player_id} not found")
+    if "guild_rank_id" in kwargs and kwargs["guild_rank_id"] != player.guild_rank_id:
+        kwargs.setdefault("guild_rank_source", "admin_override")
     allowed = {
         "display_name",
         "guild_rank_id",

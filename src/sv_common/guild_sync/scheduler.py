@@ -39,6 +39,7 @@ from sv_common.config_cache import (
     SmtpConfig,
 )
 from .blizzard_client import BlizzardClient, get_rank_name_map
+from .discord_rank_reconciliation import report_discord_ranks
 from .db_sync import sync_blizzard_roster, sync_addon_data
 from .discord_sync import sync_discord_members, prune_roleless_members, purge_fully_departed_players
 from .drift_scanner import run_drift_scan
@@ -335,8 +336,8 @@ class GuildSyncScheduler:
           7. sync_equipment()           — per-slot gear + quality tracks (last-login filtered)
           8. send_sync_summary()        — Discord report if notable
 
-        Automatic rank reconciliation is paused while guild rank source accuracy
-        is investigated (issue #51). Integrity checks still report mismatches.
+        Scheduled Discord role reconciliation stays paused under #51.
+        Website rank decisions use verified Retail roster observations.
         """
         channel = self._get_audit_channel()
 
@@ -346,9 +347,13 @@ class GuildSyncScheduler:
 
                 # Step 1: Fetch and store roster
                 rank_map = await get_rank_name_map(self.db_pool)
-                characters = await self.blizzard_client.sync_full_roster(rank_map=rank_map)
-                sync_stats = await sync_blizzard_roster(self.db_pool, characters)
+                roster = await self.blizzard_client.sync_full_roster(rank_map=rank_map)
+                sync_stats = await sync_blizzard_roster(
+                    self.db_pool, roster.characters, roster=roster, rank_log_id=log.log_id
+                )
                 log.stats = sync_stats
+                if sync_stats.get("rank_held"):
+                    raise RuntimeError(f"Retail roster held: {sync_stats['rank_held']}")
 
                 # Step 2: Run integrity check (orphans, role mismatches, stale chars)
                 integrity_stats = await run_integrity_check(self.db_pool)
@@ -356,7 +361,8 @@ class GuildSyncScheduler:
                 # Step 3: Drift scan + auto-mitigations
                 drift_stats = await run_drift_scan(self.db_pool)
 
-                # Automatic rank changes are paused pending issue #51.
+                if channel:
+                    await self._report_discord_ranks(channel.guild)
 
                 # Step 4: Purge fully-departed players (no chars + no Discord presence)
                 purge_stats = await purge_fully_departed_players(self.db_pool)
@@ -521,6 +527,17 @@ class GuildSyncScheduler:
                 result["is_first_occurrence"],
             )
 
+    async def _report_discord_ranks(self, guild: discord.Guild):
+        from guild_portal.config import get_settings
+
+        report = await report_discord_ranks(
+            self.db_pool,
+            guild,
+            self.blizzard_client.roster_guild_key,
+            configured_guild_id=get_settings().discord_guild_id,
+        )
+        logger.info("Discord rank report-only results: %s", report)
+
     async def run_discord_sync(self):
         """Discord member sync pipeline.
 
@@ -546,7 +563,7 @@ class GuildSyncScheduler:
                 await run_integrity_check(self.db_pool)
                 await run_drift_scan(self.db_pool)
 
-                # Automatic rank changes are paused pending issue #51.
+                await self._report_discord_ranks(guild)
 
                 purge_stats = await purge_fully_departed_players(self.db_pool)
                 if audit_channel and purge_stats.get("purged", 0) > 0:
