@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GuildSync Forever roster snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "game",
+    "region",
+    "ruleset",
+    "guild",
+    "snapshot",
+    "characters"
+  ],
+  "properties": {
+    "schema_version": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "game": {
+      "const": "wow-forever"
+    },
+    "region": {
+      "enum": [
+        "us",
+        "eu",
+        "kr",
+        "tw",
+        "cn"
+      ]
+    },
+    "ruleset": {
+      "enum": [
+        "normal",
+        "pvp",
+        "roleplay",
+        "roleplay-pvp"
+      ]
+    },
+    "guild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observed_at",
+        "source",
+        "roster_source",
+        "partial"
+      ],
+      "properties": {
+        "observed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "source": {
+          "enum": [
+            "guildsync-forever-diagnostic",
+            "forever-roster-export"
+          ]
+        },
+        "roster_source": {
+          "enum": [
+            "roster_event",
+            "client_cache"
+          ]
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "reported_members": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "characters": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "identity",
+          "member_note"
+        ],
+        "properties": {
+          "identity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "display_name",
+              "kind"
+            ],
+            "properties": {
+              "display_name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "const": "display_name"
+              }
+            }
+          },
+          "member_note": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "withheld",
+                  "empty",
+                  "unavailable",
+                  "observed"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "observed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "value"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "schema_version": {
+        "const": 1
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "snapshot": {
+        "properties": {
+          "source": {
+            "const": "guildsync-forever-diagnostic"
+          },
+          "partial": {
+            "const": true
+          },
+          "reported_members": false
+        }
+      },
+      "characters": {
+        "maxItems": 1
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "snapshot": {
+        "required": [
+          "reported_members"
+        ],
+        "properties": {
+          "source": {
+            "const": "forever-roster-export"
+          },
+          "roster_source": {
+            "const": "roster_event"
+          }
+        }
+      }
+    }
+  }
+}

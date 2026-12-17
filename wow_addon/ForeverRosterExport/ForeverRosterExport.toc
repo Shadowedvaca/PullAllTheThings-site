@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Forever Roster Export
+## Notes: Captures a local guild roster snapshot during normal play.
+## SavedVariables: ForeverRosterExportDB
+
+Config.lua
+ForeverRosterExport.lua

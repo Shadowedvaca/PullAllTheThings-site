@@ -2,71 +2,71 @@
 
 ## Highlights
 
-- Documented how to trace a guild rank from the WoW roster through the website
-  and into Discord during the scheduled reconciliation pause (#51, #165).
+- Document the rank path from WoW through the website to Discord and make
+  discrepancies across every configured rank visible in Rank Review (#51).
+- Export WoW Forever roster snapshots as local JSON. The automatic addon and
+  Windows companion capture during play and publish when WoW saves the roster.
+- Restore the hosted pull-request recovery rehearsal with PostgreSQL 16 tools.
 
 ## Fixes/Changes
 
-- Recorded current rank writers, the distinction between observations and
-  effective access, and the proposed authority and freshness rules for review.
-- Pinned the pull-request recovery rehearsal to PostgreSQL 16 client tools
-  matching its database service after the hosted runner changed.
-- Retail imports now record verified character rank observations separately
-  from website rank decisions and update routine website ranks from a fresh
-  roster (#168). Unverified observations and privileged changes hold for review.
-- Added Rank Review and Audit Log history for discrepancies across every rank
-  (#169), including tracked Discord roles, linked characters, and review
-  outcomes. Documented that verified in-game Officer promotions are eligible
-  for the #166 Discord reconciliation policy. Generic corrections remain paused.
-- The synthetic recovery check verifies its backup manifest against the
-  application image’s Alembic head for the candidate under test.
-
-- Added report-only Discord reconciliation and a verified role swap for
-  Initiate, Member, Veteran, and Officer (#166). Removed legacy Discord rank
-  writers that could use stale data. Onboarding still prepares website
-  invitations. Officers review initial Discord rank assignments and privileged
-  website ranks reached through Data Quality orphan repair or Player Manager links.
+- Record verified Retail character observations separately from effective
+  website ranks (#168). A fresh, complete roster can update routine ranks.
+  Stale, incomplete, ambiguous, and privileged changes hold for review.
+- Show character ranks, guild and source evidence, effective and expected
+  ranks, and observed Discord roles in Rank Review. Officers can record
+  decisions and see their Audit Log history (#169).
+- Compare current WoW and Discord ranks in scheduled report-only reconciliation.
+  The verified role-swap path covers Initiate, Member, Veteran, and Officer.
+  Initial role assignment, Guild Leader transitions, ambiguous states, and
+  privileged website changes require review (#166).
+- Remove the legacy scheduled, generic mitigation, and onboarding Discord rank
+  writers. Onboarding continues to prepare website invitations.
+- Provide the Windows installer, automatic local roster watcher, and manual
+  diagnostic converter with documented JSON schemas and examples (#175, #179,
+  #181). Member notes require explicit opt-in.
+- Pin PR recovery to PostgreSQL 16 clients and compare the verified backup
+  manifest with the candidate application's Alembic head (#177, #168).
 
 ## Validation
 
-- Traced the current source and compared it with scoped, read-only production
-  rank and audit evidence. The focused scheduler, ingestion, integrity, and
-  Discord tests passed (78 tests against isolated PostgreSQL 16). Hosted quality
-  and deployment evidence are tracked on #165 and the cumulative pull request.
-- For #168, 58 focused synthetic provider, PostgreSQL and authorization tests
-  passed locally, including discrepancy evidence across all five configured
-  fixture ranks. Three Chromium journeys passed. Migration 0189 upgraded,
-  downgraded to 0188, and re-upgraded on isolated PostgreSQL 16.
-- For #169, 64 focused audit and rank tests passed on isolated PostgreSQL 16.
-  Four Chromium journeys passed, including review of a routine discrepancy
-  and recording a decision without a role change.
-- For #166, the report-only comparison precedes simulated writes against
-  isolated PostgreSQL 16 and a controlled Discord client. Evidence includes
-  routine and Officer role exchanges, stale and conflicting inputs, unrelated
-  roles, retries, partial failures, and an unknown result in Audit Log.
+- The investigation traced current rank sources and writers against scoped
+  read-only evidence. Its exact historical Discord actor remains unverified
+  (#165).
+- Earlier rank checkpoints verified fresh and stale observations, linked alts,
+  all-rank review, routine and Officer promotions and demotions, and retry and
+  partial-failure behavior. The earlier cumulative Development SHA had five
+  Chromium journeys and isolated PostgreSQL 16 validation. The parent and
+  cumulative PR record current candidate evidence.
+- The Windows installer passed isolated install, automatic JSON, repair, and
+  removal checks. The owner walkthrough exported all 222 members in a complete
+  snapshot with notes withheld. The companion started at Windows sign-in.
+- The prior exact PostgreSQL client fix passed hosted recovery and the automatic
+  Test deployment on `main` at Alembic head `0188`.
 
 ## Deployment/Migrations
 
-- #165 changes documentation and pull-request validation.
-- #168 adds nullable rank provenance and decision fields in migration 0189.
-  Existing rows receive no automatic backfill. Scheduled Discord rank
-  reconciliation remains paused.
-- #169 uses the existing player action log for review records. It adds no schema
-  or provider configuration changes.
-
-- #166 requires no migration or new configuration. Reconciliation uses the
-  existing guild and rank role mappings, and scheduled jobs run report-only.
+- Migration `0189` adds nullable rank observation, website decision, and
+  provenance fields. Existing character rows receive no automatic backfill.
+- Rank Review uses the existing player action log. Scheduled Discord jobs
+  produce reports during the reconciliation pause.
+- The exporter runs locally in WoW Forever and Windows.
 
 ## Rollback
 
-- Revert the applicable code or documentation through the documented rollback
-  process. The additive fields are compatible with the prior application.
-  A schema downgrade discards stored rank evidence, so preserve it before a
-  downgrade. Retain the scheduled Discord reconciliation pause.
+- Follow the approved application rollback procedure. The migration fields
+  support the previous application. Preserve stored rank evidence before any
+  schema downgrade, which would discard it. Retain the scheduled Discord
+  reconciliation pause.
+- Run the Windows setup executable and choose Remove to stop the local watcher
+  and retain roster JSON and SavedVariables.
 
 ## Known Limitations
 
-- The retained snapshot cannot establish who last changed the Discord role or
-  verify the reported in-game ranks independently. The rank ingestion and
-  reconciliation changes use verified observations. The complete configurable
-  Forever and Retail flow is tracked in #170.
+- The recorded historical evidence cannot establish the identity of the last
+  Discord writer for the original incident. Configurable Forever and Retail
+  guild precedence is tracked in #170.
+- The automatic exporter waits for WoW to write SavedVariables and marks
+  snapshots partial when roster rows cannot be uniquely identified. The manual
+  diagnostic format represents one character.
+- Hosted recovery depends on Ubuntu 24.04 providing PostgreSQL 16 client tools.
