@@ -122,3 +122,27 @@ region, ruleset, and exact guild name.
 To include readable guild member notes, enable `includeMemberNotes` in the
 addon's `Config.lua` and add `--include-member-notes` to the watcher.
 Officer notes are excluded.
+
+## Windows installer
+
+Run **ForeverRosterExportSetup.exe** and select **Install**. Setup includes the
+Python runtime, copies the Forever addon, and starts the companion in the
+background at setup and at future Windows sign-ins. The installer pre-fills the
+PATT guild, US region, and Normal ruleset. Use **Browse** if WoW isn't detected.
+Windows installations with more than one WoW account need an account selection.
+
+Restart WoW once after installation. The JSON appears under
+`%LOCALAPPDATA%\PATT\ForeverRosterExport\forever-roster-latest.json` after a normal
+logout or game exit. Run Setup again to change the account or remove the Windows
+task and addon. Existing roster JSON and WoW saves are kept.
+
+### Build and smoke-test on Windows
+
+```powershell
+python -m pip install PyInstaller==6.22.3
+.\scripts\build-forever-roster-installer.ps1
+.\scripts\smoke-forever-roster-installer.ps1
+```
+
+The executable is written to `artifacts/forever-roster-installer`. The smoke
+check launches it against a synthetic SavedVariables file.
