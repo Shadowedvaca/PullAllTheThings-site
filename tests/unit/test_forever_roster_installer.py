@@ -1,7 +1,9 @@
 """Test installer operations with isolated folders and mocked Windows startup."""
 
 import json
+import os
 from pathlib import Path
+import stat
 
 import pytest
 
@@ -63,6 +65,103 @@ def test_upgrade_and_remove_keep_existing_game_and_export_data(client, tmp_path)
     assert (addon / "Config.lua").read_text(encoding="utf-8") == "user preference"
     assert not new.exists() and not installed.exists()
     assert not (addon / "ForeverRosterExport.lua").exists()
+
+
+@pytest.mark.parametrize("entry_kind", ["file", "broken link"])
+def test_install_preserves_an_entry_blocking_the_addon_folder(
+    client, tmp_path, entry_kind
+):
+    game, account = client
+    addon = game / "Interface" / "AddOns" / setup.ADDON
+    addon.parent.mkdir(parents=True)
+    missing_target = tmp_path / "old location"
+    if entry_kind == "file":
+        addon.write_bytes(b"keep this file")
+    elif os.name == "nt":
+        import _winapi
+
+        missing_target.mkdir()
+        _winapi.CreateJunction(str(missing_target), str(addon))
+        missing_target.rmdir()
+    else:
+        addon.symlink_to(missing_target, target_is_directory=True)
+    original_target = addon.readlink() if entry_kind == "broken link" else None
+    executable = tmp_path / "Setup.exe"
+    executable.write_bytes(b"bundled watcher")
+    settings = setup.settings_for(game, account, "Example Guild", "us", "normal")
+
+    install_root = tmp_path / "Desktop App"
+    setup.install(install_root, settings, executable, configure=lambda *_: None)
+    assert (addon / "ForeverRosterExport.toc").is_file()
+    (addon / "Config.lua").write_text("guild preferences", encoding="utf-8")
+    setup.install(install_root, settings, executable, configure=lambda *_: None)
+    assert (addon / "Config.lua").read_text(encoding="utf-8") == "guild preferences"
+    backups = list(addon.parent.glob(f"{setup.ADDON}-backup-*"))
+    assert len(backups) == 1
+    saved = backups[0] / setup.ADDON
+    if entry_kind == "file":
+        assert saved.read_bytes() == b"keep this file"
+    else:
+        if os.name == "nt":
+            assert saved.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+        else:
+            assert saved.is_symlink()
+        assert saved.readlink() == original_target
+
+
+def test_failed_install_restores_entry_that_blocked_addon_folder(client, tmp_path):
+    game, account = client
+    addon = game / "Interface" / "AddOns" / setup.ADDON
+    addon.parent.mkdir(parents=True)
+    addon.write_bytes(b"original file")
+    executable = tmp_path / "Setup.exe"
+    executable.write_bytes(b"bundled watcher")
+    settings = setup.settings_for(game, account, "Example Guild", "us", "normal")
+    install_root = tmp_path / "Desktop App"
+
+    def unavailable(*args):
+        raise OSError("startup failed")
+
+    with pytest.raises(OSError, match="startup failed"):
+        setup.install(install_root, settings, executable, configure=unavailable)
+    assert addon.read_bytes() == b"original file"
+    assert not list(addon.parent.glob(f"{setup.ADDON}-backup-*"))
+    assert not (install_root / "settings.json").exists()
+
+
+def test_folder_creation_failure_restores_the_original_entry(client, monkeypatch):
+    game, _ = client
+    addon = game / "Interface" / "AddOns" / setup.ADDON
+    addon.parent.mkdir(parents=True)
+    addon.write_bytes(b"original file")
+    original_mkdir = Path.mkdir
+
+    def denied(path, mode=0o777, parents=False, exist_ok=False):
+        if path == addon and not exist_ok:
+            raise PermissionError("folder creation denied")
+        return original_mkdir(path, mode=mode, parents=parents, exist_ok=exist_ok)
+
+    monkeypatch.setattr(Path, "mkdir", denied)
+    with pytest.raises(PermissionError, match="folder creation denied"):
+        setup.prepare_addon_folder(addon)
+    assert addon.read_bytes() == b"original file"
+    assert not list(addon.parent.glob(f"{setup.ADDON}-backup-*"))
+
+
+def test_failed_restore_keeps_the_backup_and_unrelated_files(client):
+    game, _ = client
+    addon = game / "Interface" / "AddOns" / setup.ADDON
+    addon.parent.mkdir(parents=True)
+    addon.write_bytes(b"original file")
+    backup = setup.prepare_addon_folder(addon)
+    other_file = addon / "added by another program"
+    other_file.write_bytes(b"unrelated file")
+
+    with pytest.raises(OSError, match="It is saved at") as error:
+        setup.restore_addon_backup(addon, backup, remove_new_folder=True)
+    assert str(backup) in str(error.value)
+    assert backup.read_bytes() == b"original file"
+    assert other_file.read_bytes() == b"unrelated file"
 
 
 def test_rolls_back_partial_install_when_startup_fails(client, tmp_path):

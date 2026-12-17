@@ -7,9 +7,10 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkdtemp
 import time
 
 from companion_app import watch_forever_roster
@@ -228,6 +229,52 @@ def replace_bytes(path, content):
             temporary.unlink(missing_ok=True)
 
 
+def restore_addon_backup(addon, backup, *, remove_new_folder=False):
+    try:
+        if remove_new_folder:
+            addon.rmdir()
+        backup.rename(addon)
+    except OSError as exc:
+        raise OSError(
+            f"Setup could not restore the previous addon entry. It is saved at {backup}."
+        ) from exc
+    backup.parent.rmdir()
+
+
+def prepare_addon_folder(addon):
+    """Preserve a file or broken link occupying the addon directory name."""
+    try:
+        addon.mkdir(parents=True, exist_ok=True)
+        return None
+    except FileExistsError as exc:
+        if not addon.parent.is_dir():
+            raise OSError(f"WoW AddOns must be a folder: {addon.parent}") from exc
+        if addon.is_dir():
+            return None
+        entry = addon.lstat()
+        is_reparse_point = (
+            getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
+        if stat.S_ISDIR(entry.st_mode) and not is_reparse_point:
+            raise OSError(
+                f"Setup could not open the existing addon folder: {addon}"
+            ) from exc
+
+    backup_folder = Path(mkdtemp(prefix=f"{addon.name}-backup-", dir=addon.parent))
+    backup = backup_folder / addon.name
+    try:
+        addon.rename(backup)
+    except OSError:
+        backup_folder.rmdir()
+        raise
+    try:
+        addon.mkdir()
+    except OSError:
+        restore_addon_backup(addon, backup)
+        raise
+    return backup
+
+
 def install(root, settings, executable, *, configure=task_action):
     existing_path = root / "settings.json"
     if existing_path.exists():
@@ -267,6 +314,7 @@ def install(root, settings, executable, *, configure=task_action):
     receipt = dict(settings, addon_hashes=hashes, executable=installed.name)
     files[existing_path] = json.dumps(receipt, indent=2).encode("utf-8")
     changed = {}
+    backup = prepare_addon_folder(addon)
     try:
         for path, content in files.items():
             before = path.read_bytes() if path.exists() else None
@@ -280,6 +328,8 @@ def install(root, settings, executable, *, configure=task_action):
                 path.unlink(missing_ok=True)
             else:
                 replace_bytes(path, before)
+        if backup is not None:
+            restore_addon_backup(addon, backup, remove_new_folder=True)
         raise
     return installed
 
