@@ -69,7 +69,7 @@ def run_validation():
                 "-subj",
                 "/CN=localhost",
                 "-addext",
-                "subjectAltName=DNS:localhost",
+                "subjectAltName=IP:127.0.0.1,IP:::1",
                 "-days",
                 "1",
                 "-keyout",
@@ -81,6 +81,8 @@ def run_validation():
             check=True,
         )
         https_port, http_port = unused_port(), unused_port()
+        while http_port == https_port:
+            http_port = unused_port()
         vhosts = []
         for name in ("pullallthething.com.conf", "uploads.pullallthethings.com.conf"):
             config = (ROOT / "deploy" / "nginx" / name).read_text()
@@ -119,8 +121,10 @@ def run_validation():
         )
         context = ssl.create_default_context(cafile=str(certificate))
 
-        def request(method, path, *, host=PUBLIC, body=None, headers=None):
-            conn = HTTPSConnection("localhost", https_port, context=context, timeout=5)
+        def request(
+            method, path, *, host=PUBLIC, body=None, headers=None, interface="127.0.0.1"
+        ):
+            conn = HTTPSConnection(interface, https_port, context=context, timeout=5)
             try:
                 conn.request(
                     method, path, body=body, headers={"Host": host, **(headers or {})}
@@ -143,7 +147,20 @@ def run_validation():
 
             assert request("GET", UPLOAD)[0] == 405
             assert request("POST", "/api/health")[0] == 404
-            assert request("POST", UPLOAD, host=PORTAL)[0] == 404
+            for interface in ("127.0.0.1", "::1"):
+                assert (
+                    request("POST", UPLOAD, host=PORTAL, interface=interface)[0] == 404
+                )
+                assert (
+                    request(
+                        "POST",
+                        UPLOAD,
+                        host="unrelated.example.test",
+                        interface=interface,
+                    )[0]
+                    == 404
+                )
+                assert request("GET", UPLOAD, interface=interface)[0] == 405
             assert (
                 request("POST", "/api/guild-sync/addon-upload/v2", host=PORTAL)[0]
                 == 404
