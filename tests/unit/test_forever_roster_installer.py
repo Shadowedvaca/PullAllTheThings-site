@@ -1,7 +1,9 @@
 """Test installer operations with isolated folders and mocked Windows startup."""
 
 import json
+import os
 from pathlib import Path
+import stat
 
 import pytest
 
@@ -63,6 +65,68 @@ def test_upgrade_and_remove_keep_existing_game_and_export_data(client, tmp_path)
     assert (addon / "Config.lua").read_text(encoding="utf-8") == "user preference"
     assert not new.exists() and not installed.exists()
     assert not (addon / "ForeverRosterExport.lua").exists()
+
+
+@pytest.mark.parametrize("entry_kind", ["file", "broken link"])
+def test_install_preserves_an_entry_blocking_the_addon_folder(
+    client, tmp_path, entry_kind
+):
+    game, account = client
+    addon = game / "Interface" / "AddOns" / setup.ADDON
+    addon.parent.mkdir(parents=True)
+    missing_target = tmp_path / "old location"
+    if entry_kind == "file":
+        addon.write_bytes(b"keep this file")
+    elif os.name == "nt":
+        import _winapi
+
+        missing_target.mkdir()
+        _winapi.CreateJunction(str(missing_target), str(addon))
+        missing_target.rmdir()
+    else:
+        addon.symlink_to(missing_target, target_is_directory=True)
+    original_target = addon.readlink() if entry_kind == "broken link" else None
+    executable = tmp_path / "Setup.exe"
+    executable.write_bytes(b"bundled watcher")
+    settings = setup.settings_for(game, account, "Example Guild", "us", "normal")
+
+    install_root = tmp_path / "Desktop App"
+    setup.install(install_root, settings, executable, configure=lambda *_: None)
+    assert (addon / "ForeverRosterExport.toc").is_file()
+    (addon / "Config.lua").write_text("guild preferences", encoding="utf-8")
+    setup.install(install_root, settings, executable, configure=lambda *_: None)
+    assert (addon / "Config.lua").read_text(encoding="utf-8") == "guild preferences"
+    backups = list(addon.parent.glob(f"{setup.ADDON}-backup-*"))
+    assert len(backups) == 1
+    saved = backups[0] / setup.ADDON
+    if entry_kind == "file":
+        assert saved.read_bytes() == b"keep this file"
+    else:
+        if os.name == "nt":
+            assert saved.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+        else:
+            assert saved.is_symlink()
+        assert saved.readlink() == original_target
+
+
+def test_failed_install_restores_entry_that_blocked_addon_folder(client, tmp_path):
+    game, account = client
+    addon = game / "Interface" / "AddOns" / setup.ADDON
+    addon.parent.mkdir(parents=True)
+    addon.write_bytes(b"original file")
+    executable = tmp_path / "Setup.exe"
+    executable.write_bytes(b"bundled watcher")
+    settings = setup.settings_for(game, account, "Example Guild", "us", "normal")
+    install_root = tmp_path / "Desktop App"
+
+    def unavailable(*args):
+        raise OSError("startup failed")
+
+    with pytest.raises(OSError, match="startup failed"):
+        setup.install(install_root, settings, executable, configure=unavailable)
+    assert addon.read_bytes() == b"original file"
+    assert not list(addon.parent.glob(f"{setup.ADDON}-backup-*"))
+    assert not (install_root / "settings.json").exists()
 
 
 def test_rolls_back_partial_install_when_startup_fails(client, tmp_path):

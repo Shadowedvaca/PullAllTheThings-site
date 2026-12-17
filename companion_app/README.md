@@ -136,6 +136,10 @@ Restart WoW once after installation. The JSON appears under
 logout or game exit. Run Setup again to change the account or remove the Windows
 task and addon. Existing roster JSON and WoW saves are kept.
 
+Setup reuses an existing addon folder and preserves its configuration. If a file
+or broken link occupies the folder name, Setup saves that entry in a
+`ForeverRosterExport-backup-*` folder beside the addon before installing it.
+
 ### Build and smoke-test on Windows
 
 ```powershell
