@@ -191,13 +191,15 @@ def test_configured_install_watches_and_removes_the_website_notes_addon(
     game, account = client
     profile = tmp_path / "upload.env"
     profile.write_text(
-        chr(10).join((
-            "GUILD_SYNC_API_URL=http://127.0.0.1/api",
-            "GUILD_SYNC_API_KEY=synthetic-upload-token",
-            "GUILD_SYNC_FOREVER_GUILD=fixture-pve",
-            "GUILD_SYNC_FOREVER_REGION=us",
-            "GUILD_SYNC_FOREVER_RULESET=pve",
-        )),
+        chr(10).join(
+            (
+                "GUILD_SYNC_API_URL=http://127.0.0.1/api",
+                "GUILD_SYNC_API_KEY=synthetic-upload-token",
+                "GUILD_SYNC_FOREVER_GUILD=fixture-pve",
+                "GUILD_SYNC_FOREVER_REGION=us",
+                "GUILD_SYNC_FOREVER_RULESET=pve",
+            )
+        ),
         encoding="utf-8",
     )
     exe = tmp_path / "Setup.exe"

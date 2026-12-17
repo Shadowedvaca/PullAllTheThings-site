@@ -29,7 +29,11 @@ class LuaParser:
     @staticmethod
     def parse(content: str, table_name: str) -> dict:
         """Read one named table assignment without executing Lua."""
-        match = re.search(rf"^\s*{re.escape(table_name)}\s*=\s*(\{{.*\}})\s*\Z", content, re.MULTILINE | re.DOTALL)
+        match = re.search(
+            rf"^\s*{re.escape(table_name)}\s*=\s*(\{{.*\}})\s*\Z",
+            content,
+            re.MULTILINE | re.DOTALL,
+        )
         if not match:
             raise ValueError(f"Could not find {table_name} table in file")
 

@@ -315,9 +315,7 @@ def install(root, settings, executable, *, configure=task_action):
     notes_hashes = old.get("notes_addon_hashes", {}) if existing_path.exists() else {}
     profile = settings.get("upload_profile")
     if profile:
-        watch_forever_notes.load_connection(
-            Path(profile), region=settings["region"]
-        )
+        watch_forever_notes.load_connection(Path(profile), region=settings["region"])
         notes_addon = addons / NOTES_ADDON
         folders.append(notes_addon)
         notes_hashes = {}
@@ -331,7 +329,9 @@ def install(root, settings, executable, *, configure=task_action):
     elif hashlib.sha256(installed.read_bytes()).hexdigest() != app_hash:
         raise OSError("The installed executable differs from the setup package.")
     receipt = dict(
-        settings, addon_hashes=hashes, notes_addon_hashes=notes_hashes,
+        settings,
+        addon_hashes=hashes,
+        notes_addon_hashes=notes_hashes,
         executable=installed.name,
     )
     files[existing_path] = json.dumps(receipt, indent=2).encode("utf-8")
@@ -411,11 +411,18 @@ def watch_installed(config):
                 Path(profile), region=settings["region"]
             )
         except (OSError, ValueError):
-            print("Website upload is waiting for a valid upload profile. Run Setup to update it.", flush=True)
+            print(
+                "Website upload is waiting for a valid upload profile. Run Setup to update it.",
+                flush=True,
+            )
         else:
             Thread(
                 target=watch_forever_notes.watch,
-                args=(saved / f"{NOTES_ADDON}.lua", config.parent / "last-upload.json", connection),
+                args=(
+                    saved / f"{NOTES_ADDON}.lua",
+                    config.parent / "last-upload.json",
+                    connection,
+                ),
                 daemon=True,
             ).start()
     source = saved / f"{ADDON}.lua"
@@ -519,7 +526,9 @@ def setup_window():
         if selected:
             profile.set(selected)
 
-    ttk.Button(panel, text="Browse…", command=browse_profile).grid(row=6, column=2, padx=(8, 0))
+    ttk.Button(panel, text="Browse…", command=browse_profile).grid(
+        row=6, column=2, padx=(8, 0)
+    )
 
     def finish():
         try:
