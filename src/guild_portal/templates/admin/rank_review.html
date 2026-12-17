@@ -1,62 +1,16 @@
-{% extends "base_admin.html" %}
-{% block title %}Rank Review — Admin — Pull All The Things{% endblock %}
-{% block nav_data_quality %}active{% endblock %}
-
-{% block head %}
-<style>
-.rank-review-heading, .rank-review-case summary, .rank-review-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: .65rem 1rem;
-}
-.rank-review-heading, .rank-review-case summary { justify-content: space-between; }
-.rank-review-nav { display: flex; flex-wrap: wrap; gap: .5rem; }
-.rank-review-case {
-    margin: .75rem 0;
-    padding: .85rem 1.15rem;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: var(--color-bg-panel);
-}
-.rank-review-case summary { cursor: pointer; }
-.rank-review-case summary strong::before { content: "▸"; margin-right: .5rem; color: var(--color-accent); }
-.rank-review-case[open] summary strong::before { content: "▾"; }
-.rank-review-case[open] summary { margin-bottom: .85rem; }
-.rank-review-state { font-size: .8rem; color: var(--color-warning); }
-.rank-review-state--verified { color: var(--color-success); }
-.rank-review-facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
-    gap: 1rem;
-    margin: .9rem 0;
-}
-.rank-review-facts dt { font-size: .8rem; color: var(--color-text-muted); }
-.rank-review-facts dd { margin: .15rem 0 0; }
-.rank-review-table { overflow-x: auto; margin: .75rem 0; }
-.rank-review-actions, .rank-review-last-action { margin-top: 1rem; }
-.rank-review-actions form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-.rank-review-notice { margin-top: .6rem; color: var(--color-success); }
-</style>
-{% endblock %}
-
 {% macro stamp(value) -%}
     {% if value %}<time datetime="{{ value.isoformat() }}">{{ value.strftime('%Y-%m-%d %H:%M UTC') }}</time>{% else %}—{% endif %}
 {%- endmacro %}
 
-{% block content %}
-<div class="rank-review-heading">
-    <h1 class="admin-title">Rank Review</h1>
-    <nav class="rank-review-nav" aria-label="Rank review views">
-        <a class="btn btn-secondary btn-sm" href="/admin/data-quality">Data Quality</a>
-        <a class="btn btn-secondary btn-sm" href="/admin/audit-log?show=rank_reviews">Review history</a>
-        <a class="btn btn-secondary btn-sm" href="/admin/data-quality/rank-review"
-           {% if not player_id and show != 'all' %}aria-current="page"{% endif %}>Discrepancies and holds</a>
-        <a class="btn btn-secondary btn-sm" href="/admin/data-quality/rank-review?show=all"
-           {% if not player_id and show == 'all' %}aria-current="page"{% endif %}>All recorded ranks</a>
-    </nav>
-</div>
-<p class="text-muted text-sm">Review current WoW, website, and tracked Discord ranks. Scheduled Discord corrections are paused.</p>
+<nav class="rank-review-nav" aria-label="Rank review views">
+    <a class="btn btn-secondary btn-sm" href="/admin/data-quality?rank_review=true#rule-role_mismatch"
+       {% if not player_id and show != 'all' %}aria-current="page"{% endif %}>Discrepancies and holds</a>
+    <a class="btn btn-secondary btn-sm" href="/admin/data-quality?rank_review=true&amp;show=all#rule-role_mismatch"
+       {% if not player_id and show == 'all' %}aria-current="page"{% endif %}>All recorded ranks</a>
+    <a class="btn btn-secondary btn-sm" href="/admin/audit-log?show=rank_reviews">Review history</a>
+    <a class="btn btn-secondary btn-sm" href="/admin/data-quality#rule-role_mismatch">Hide rank details</a>
+</nav>
+<p class="text-muted text-sm">Scheduled Discord corrections are paused.</p>
 {% if recorded %}<p class="rank-review-notice" role="status">Review recorded.</p>{% endif %}
 
 {% for review in reviews %}
@@ -144,4 +98,3 @@
 {% else %}
 <p class="text-muted">No rank discrepancies or holds in this view.</p>
 {% endfor %}
-{% endblock %}

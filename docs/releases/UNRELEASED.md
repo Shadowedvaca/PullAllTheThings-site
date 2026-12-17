@@ -3,7 +3,7 @@
 ## Highlights
 
 - Document the rank path from WoW through the website to Discord and make
-  discrepancies across every configured rank visible in Rank Review (#51).
+  discrepancies across every configured rank under Role Mismatch in Data Quality (#51).
 - Export WoW Forever roster snapshots as local JSON. The automatic addon and
   Windows companion capture during play and publish when WoW saves the roster.
 - Restore the hosted pull-request recovery rehearsal with PostgreSQL 16 tools.
@@ -14,7 +14,7 @@
   website ranks (#168). A fresh, complete roster can update routine ranks.
   Stale, incomplete, ambiguous, and privileged changes hold for review.
 - Show character ranks, guild and source evidence, effective and expected
-  ranks, and observed Discord roles in Rank Review. Officers can record
+  ranks, and observed Discord roles in the Role Mismatch card. Officers can record
   decisions and see their Audit Log history (#169).
 - Compare current WoW and Discord ranks in scheduled report-only reconciliation.
   The verified role-swap path covers Initiate, Member, Veteran, and Officer.
@@ -48,7 +48,7 @@
 
 - Migration `0189` adds nullable rank observation, website decision, and
   provenance fields. Existing character rows receive no automatic backfill.
-- Rank Review uses the existing player action log. Scheduled Discord jobs
+- Rank reviews use the existing player action log. Scheduled Discord jobs
   produce reports during the reconciliation pause.
 - The exporter runs locally in WoW Forever and Windows.
 

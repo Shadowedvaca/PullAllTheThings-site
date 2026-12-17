@@ -476,6 +476,41 @@
     color: var(--color-text-muted);
     margin-bottom: 1rem;
 }
+
+.dq-rule-card--expanded { grid-column: 1 / -1; }
+.rank-review-case summary, .rank-review-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .65rem 1rem;
+}
+.rank-review-case summary { justify-content: space-between; }
+.rank-review-nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rank-review-case {
+    margin: .75rem 0;
+    padding: .85rem 1.15rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-bg-panel);
+}
+.rank-review-case summary { cursor: pointer; }
+.rank-review-case summary strong::before { content: "▸"; margin-right: .5rem; color: var(--color-accent); }
+.rank-review-case[open] summary strong::before { content: "▾"; }
+.rank-review-case[open] summary { margin-bottom: .85rem; }
+.rank-review-state { font-size: .8rem; color: var(--color-warning); }
+.rank-review-state--verified { color: var(--color-success); }
+.rank-review-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+    gap: 1rem;
+    margin: .9rem 0;
+}
+.rank-review-facts dt { font-size: .8rem; color: var(--color-text-muted); }
+.rank-review-facts dd { margin: .15rem 0 0; }
+.rank-review-table { overflow-x: auto; margin: .75rem 0; }
+.rank-review-actions, .rank-review-last-action { margin-top: 1rem; }
+.rank-review-actions form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.rank-review-notice { margin-top: .6rem; color: var(--color-success); }
 </style>
 {% endblock %}
 
@@ -493,7 +528,6 @@
             Run Full Scan
         </button>
         {% endif %}
-        <a href="/admin/data-quality/rank-review" class="btn btn-secondary btn-sm">Rank Review</a>
         <a href="/admin/audit-log" class="btn btn-secondary btn-sm">Audit Log &rarr;</a>
     </div>
 </div>
@@ -573,6 +607,8 @@
     </div>
 </div>
 
+{% endif %}{# /pool_available #}
+
 <hr class="section-divider">
 <div class="section-heading">Audit Rules</div>
 
@@ -581,13 +617,17 @@
 <div class="dq-rules">
     {% for entry in rules_with_stats %}
     {% set rule = entry.rule %}
-    <div class="dq-rule-card" id="rule-{{ rule.issue_type }}">
+    {% set rank_rule = rule.issue_type == 'role_mismatch' %}
+    <div class="dq-rule-card{% if rank_rule and rank_review %} dq-rule-card--expanded{% endif %}" id="rule-{{ rule.issue_type }}">
 
         <div class="dq-rule-top">
-            <span class="dq-rule-name">{{ rule.name }}</span>
+            {% if rank_rule %}<h2 class="dq-rule-name">{{ rule.name }}</h2>
+            {% else %}<span class="dq-rule-name">{{ rule.name }}</span>{% endif %}
             <span class="dq-rule-type">{{ rule.issue_type }}</span>
             <span class="sev sev-{{ rule.severity }}">{{ rule.severity }}</span>
-            {% if rule.auto_mitigate %}
+            {% if rank_rule %}
+                <span class="dq-rule-badge dq-rule-badge--manual">Manual checks</span>
+            {% elif rule.auto_mitigate %}
                 <span class="dq-rule-badge dq-rule-badge--auto">&#9889; Auto-fix</span>
             {% else %}
                 <span class="dq-rule-badge dq-rule-badge--manual">&#128100; Manual</span>
@@ -596,12 +636,13 @@
 
         <div class="dq-rule-desc">{{ rule.description }}</div>
 
+        {% if pool_available %}
         <div class="dq-rule-stats">
             <div class="dq-stat">
                 <span class="dq-stat__value {% if entry.open_count > 0 %}dq-stat__value--open{% else %}dq-stat__value--zero{% endif %}">
                     {{ entry.open_count }}
                 </span>
-                <span class="dq-stat__label">Open</span>
+                <span class="dq-stat__label">{{ "Open scan alerts" if rank_rule else "Open" }}</span>
             </div>
             <div class="dq-stat">
                 <span class="dq-stat__value {% if entry.resolved_30d == 0 %}dq-stat__value--zero{% endif %}">
@@ -633,11 +674,21 @@
             </button>
             {% endif %}
         </div>
+        {% endif %}{# /pool_available #}
+
+        {% if rank_rule and can_review_ranks %}
+            {% if rank_review %}
+                {% include "admin/rank_review.html" %}
+            {% else %}
+                <a class="btn btn-secondary btn-sm" href="/admin/data-quality?rank_review=true#rule-role_mismatch">Review flagged ranks</a>
+            {% endif %}
+        {% endif %}
     </div>
     {% endfor %}
 </div>
 {% endif %}
 
+{% if pool_available %}
 <hr class="section-divider">
 <div class="section-heading">Recent Findings</div>
 

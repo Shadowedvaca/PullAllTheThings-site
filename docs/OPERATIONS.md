@@ -198,8 +198,9 @@ for the current writers, evidence to collect, and approved rules for #51.
 
 ### Reviewing rank discrepancies
 
-Open **Data Quality → Rank Review**. The discrepancies view includes routine
-and privileged ranks, missing evidence, and held decisions. **All recorded
+Open **Data Quality → Role Mismatch → Review flagged ranks**. The section
+lists discrepancies at every guild rank, missing evidence, and held decisions.
+**All recorded
 ranks** also shows matches. A person's card lists the accepted WoW guild and
 winning character, observation time and raw rank, expected rank, effective
 website rank, and tracked Discord roles. Each differing current linked
@@ -224,14 +225,14 @@ flowchart TD
   authorized Roster controls. An override has no automatic expiry. To resume
   routine updates, an authorized officer can clear the override using the
   member update API's `guild_rank_source` field and verify the next accepted
-  roster. Rank Review has no override-clearing action.
+  roster.
 - **WoW and Discord differences** remain visible during the scheduled pause.
   Officers correct character ranks in WoW, resolve ownership in Player
-  Manager, or check mappings in Reference Tables. Rank Review records decisions
-  and verifies evidence. It does not change rank roles. Officers exercise
+  Manager, or check mappings in Reference Tables. Use the Role Mismatch card to
+  record decisions and verify evidence. Officers exercise
   separately authorized role changes in Discord and preserve unrelated roles.
 - **After a Discord permission or partial-write failure**, record the failure
-  under Rank Review and check the bot's permissions, role hierarchy, and the
+  under Role Mismatch and check the bot's permissions, role hierarchy, and the
   member's current tracked roles in Discord. Wait for a fresh Discord member
   import before rechecking. The audit keeps the failure pending across
   successive rechecks until newer evidence confirms the outcome. **Audit Log

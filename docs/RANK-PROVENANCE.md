@@ -1,7 +1,7 @@
 # Guild rank provenance
 
 This reference records the approved #165 Retail rank rules and the #168,
-#169, and #166 implementation. Use [Rank Review](OPERATIONS.md#reviewing-rank-discrepancies)
+#169, and #166 implementation. Use [Role Mismatch in Data Quality](OPERATIONS.md#reviewing-rank-discrepancies)
 for discrepancies across all ranks. Scheduled Discord role reconciliation
 runs in report-only mode under #51.
 
@@ -78,7 +78,7 @@ runs in report-only mode under #51.
 
 - The report-only pass rechecks the accepted snapshot, current links, raw rank
   mapping, and the tracked role from the configured Discord server. The sync
-  logs contain aggregate outcomes. Rank Review shows the underlying discrepancy.
+  logs contain aggregate outcomes. Data Quality shows the underlying discrepancy.
 - The correction path requires the existing role and proposed role to be
   uniquely mapped by ID, assignable by the bot, and part of the approved
   Initiate, Member, Veteran, and Officer set. The path fetches the member

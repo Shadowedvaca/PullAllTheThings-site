@@ -67,7 +67,7 @@ RULES: dict[str, RuleDefinition] = {
         name="Role Mismatch",
         description=(
             "Player's in-game rank doesn't match their Discord role. "
-            "Review the current evidence in Rank Review."
+            "Review rank evidence and cases that need a manual check here."
         ),
         severity="warning",
         auto_mitigate=False,

@@ -62,18 +62,22 @@ def test_rank_review_shows_routine_discrepancies_and_records_decision(
         "guild_portal.pages.admin_pages.rank_audit.record_rank_review", review_action
     )
 
-    path = "/admin/data-quality/rank-review?player_id=2"
+    path = "/admin/data-quality"
     page.goto(f"{live_test_url}/login?next={path}")
     page.locator("#discord_username").fill("synthetic-member")
     page.locator("#password").fill("synthetic-password")
     page.get_by_role("button", name="Sign In").click()
-    expect(page.get_by_role("heading", name="Rank Review")).to_be_visible()
-    expect(page.get_by_text("Fixturealt")).to_be_visible()
+    role_mismatch = page.locator("#rule-role_mismatch")
+    expect(role_mismatch.get_by_role("heading", name="Role Mismatch")).to_be_visible()
+    role_mismatch.get_by_role("link", name="Review flagged ranks").click()
+    expect(page.get_by_role("heading", name="Data Quality")).to_be_visible()
+    role_mismatch.locator("summary").filter(has_text="Fixture member").click()
+    expect(role_mismatch.get_by_text("Fixturealt")).to_be_visible()
     expect(page.get_by_text("Promote in WoW")).to_be_visible()
     expect(page.get_by_text("Veteran", exact=True)).to_be_visible()
-    page.get_by_label("Review action").select_option("rank_recheck")
-    page.get_by_role("button", name="Record review").click()
-    expect(page.get_by_role("status")).to_have_text("Review recorded.")
+    role_mismatch.get_by_label("Review action").select_option("rank_recheck")
+    role_mismatch.get_by_role("button", name="Record review").click()
+    expect(role_mismatch.get_by_role("status")).to_have_text("Review recorded.")
     assert submitted == [(1, 2, "rank_recheck")]
 
 

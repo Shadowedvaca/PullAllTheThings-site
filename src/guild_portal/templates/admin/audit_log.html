@@ -122,7 +122,7 @@
         {% set details = entry.details %}
         <tr>
             <td><time datetime="{{ entry.created_at.isoformat() }}">{{ entry.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</time></td>
-            <td><a href="/admin/data-quality/rank-review?player_id={{ entry.player_id }}">{{ entry.player.display_name }}</a></td>
+            <td><a href="/admin/data-quality?rank_review=true&amp;player_id={{ entry.player_id }}#rule-role_mismatch">{{ entry.player.display_name }}</a></td>
             <td>{{ details.actor }}<br>{{ rank_review_actions[entry.action] }}</td>
             <td>
                 {% if 'website' in details.before %}

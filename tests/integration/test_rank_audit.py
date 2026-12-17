@@ -220,9 +220,12 @@ async def test_rank_review_page_and_history_require_authorized_actor(
     client, db_session
 ):
     player, _, ranks, _ = await seed_case(db_session, website_level=1)
-    path = f"/admin/data-quality/rank-review?player_id={player.id}"
+    legacy_path = f"/admin/data-quality/rank-review?player_id={player.id}"
+    path = f"/admin/data-quality?rank_review=true&player_id={player.id}"
     action_path = f"/admin/data-quality/rank-review/{player.id}"
-    assert (await client.get(path, follow_redirects=False)).status_code == 302
+    sign_in = await client.get(path, follow_redirects=False)
+    assert sign_in.status_code == 302
+    assert sign_in.next_request.url.params["next"] == path
     assert (
         await client.post(action_path, data={"action": "rank_recheck"})
     ).status_code == 403
@@ -240,8 +243,15 @@ async def test_rank_review_page_and_history_require_authorized_actor(
     )
     client.cookies.set(COOKIE_NAME, token.token)
 
+    redirect = await client.get(legacy_path, follow_redirects=False)
+    assert redirect.status_code == 302
+    assert redirect.next_request.url.params["player_id"] == str(player.id)
+    assert redirect.next_request.url.params["rank_review"] == "true"
+    assert redirect.next_request.url.fragment == "rule-role_mismatch"
+
     page = await client.get(path)
     assert page.status_code == 200
+    assert "Role Mismatch" in page.text
     assert "Rank fixture" in page.text and "Expected person rank" in page.text
     assert "Initiate" in page.text and "Member" in page.text
     assert (
@@ -251,6 +261,8 @@ async def test_rank_review_page_and_history_require_authorized_actor(
         action_path, data={"action": "rank_no_change"}, follow_redirects=False
     )
     assert response.status_code == 303
+    recorded_page = await client.get(response.headers["location"])
+    assert "Review recorded." in recorded_page.text
     history = await client.get("/admin/audit-log?show=rank_reviews")
     assert history.status_code == 200
     assert "Rank reviewer" in history.text
