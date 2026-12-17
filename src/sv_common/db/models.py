@@ -20,6 +20,7 @@ guild_identity schema: roles, classes, specializations, players,
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Optional
+from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
@@ -39,7 +40,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID as PgUUID
 
 
 class Base(DeclarativeBase):
@@ -955,6 +956,30 @@ class GuildMembership(Base):
     note_imported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
 
 
+class ForeverUploadInstallation(Base):
+    """Independently revocable upload credential and pairing state."""
+
+    __tablename__ = "forever_upload_installations"
+    __table_args__ = (
+        Index("ix_forever_upload_installations_guild_id", "guild_id"),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    guild_id: Mapped[int] = mapped_column(ForeignKey("guild_identity.guild_scopes.id"))
+    label: Mapped[str] = mapped_column(String(80))
+    created_by: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+    pairing_digest: Mapped[Optional[str]] = mapped_column(String(64))
+    pairing_expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    credential_digest: Mapped[Optional[str]] = mapped_column(String(64))
+    paired_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    last_upload_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    window_started_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    window_uploads: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
 class GuildNoteImport(Base):
     """Completed, replay-safe evidence for an isolated guild notes upload."""
 
@@ -967,6 +992,9 @@ class GuildNoteImport(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     guild_id: Mapped[int] = mapped_column(ForeignKey("guild_identity.guild_scopes.id"))
+    installation_id: Mapped[Optional[UUID]] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("guild_identity.forever_upload_installations.id")
+    )
     payload_digest: Mapped[str] = mapped_column(String(64))
     exported_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
     roster_source: Mapped[str] = mapped_column(String(20))

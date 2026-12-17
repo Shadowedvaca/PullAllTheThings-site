@@ -180,28 +180,41 @@ Invite codes expire in 7 days. If it expires, click ✉ again.
 
 ---
 
-## Verifying a Forever guild notes import
+## Pairing and verifying Forever uploads
 
-Use a Development or isolated test instance with a configured Forever guild
-scope. Provision the guild's notes-key digest and the verified character
-memberships through the approved guild setup process. A scope with no notes
-credential declines uploads, and an unverified or unmatched character stays
-out of the write set. Local integration fixtures show the required fields for
-an isolated rehearsal.
+The Guild Leader opens **Admin → Data Quality → Forever Uploads**, selects the
+configured guild, and issues a code for one installation. Share the code
+privately. It expires after 15 minutes and can pair only one installation.
+The same installation can retry a pairing whose response was lost during
+that window. Revoke a pending or paired device from this page. A reinstall
+under the same Windows account can reuse the stored credential.
 
-Set up the companion's [Forever profile](../companion_app/README.md#forever-public-guild-notes).
-For the first check, log into a fixture character with a public note, keep
-the guild window closed, run `/guildsyncforever self`, and reload after the
-export. The companion logs a completed import and its row counts. Compare the
-note on the exact verified Forever membership and confirm the same-named
-Retail fixture still has its original note. A cache export establishes what
-the client could read on that run. A roster update is recorded separately.
+Before a guild's first upload, the approved guild setup must already identify
+the Forever game, region, ruleset, and verified memberships. Guild membership
+is matched by game character ID. Unverified and unmatched rows stay outside
+the write set. The standalone JSON roster is available independently.
 
-The scoped credential can read its latest completed receipt from
-`GET /api/guild-sync/addon-upload/v2/{scope_key}/status`. A receipt names the
-export time, roster source, completed time, and counts. Use an isolated
-fixture for the first write and keep note text and credentials out of shared
-logs or issue evidence.
+For the first end-to-end validation, use an approved fixture on Development or
+Test and an officer's Windows PC that can reach the intended HTTPS endpoint.
+Pair the [Windows installer](../companion_app/README.md#send-public-guild-notes-to-the-website),
+log in with the guild window closed, wait for the automatic roster capture,
+and log out normally. Confirm the import receipt in `last-upload.json` and
+compare it with the exact committed Forever membership. Verify a second device
+continues to work after revoking the first. In an isolated fixture with a
+same-named Retail character, confirm its note remains intact.
+
+The public route is `POST /api/guild-sync/forever-upload` on
+`uploads.pullallthethings.com`. Pairing and uploading use that one endpoint.
+A successful upload returns a completed receipt with the time, source, and
+counts. The gateway returns HTTP 413 for an oversized body and HTTP 429 for
+rate limits. A sustained 401 calls for checking revocation, pairing, and the
+configured environment. The protected legacy diagnostic routes use their
+separate scoped profile only in Development or Test.
+
+Check logs using the installation ID, receipt ID, timestamps, and outcome
+counts. Keep note text and credentials out of logs and issue evidence. See
+[deployment and rollback](DEPLOY.md#forever-upload-ingress) for the gateway
+and disable switch.
 
 ## Managing the Roster
 

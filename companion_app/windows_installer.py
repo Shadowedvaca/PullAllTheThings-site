@@ -5,17 +5,16 @@ import ctypes
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
+import time
+from pathlib import Path
 from tempfile import NamedTemporaryFile, mkdtemp
 from threading import Thread
-import time
 
-from companion_app import watch_forever_notes, watch_forever_roster
-
+from companion_app import forever_pairing, watch_forever_notes, watch_forever_roster
 
 APP = "Forever Roster Export"
 ADDON = "ForeverRosterExport"
@@ -314,8 +313,14 @@ def install(root, settings, executable, *, configure=task_action):
             hashes.setdefault("Config.lua", previous_config)
     notes_hashes = old.get("notes_addon_hashes", {}) if existing_path.exists() else {}
     profile = settings.get("upload_profile")
-    if profile:
-        watch_forever_notes.load_connection(Path(profile), region=settings["region"])
+    device = settings.get("upload_device")
+    if device or profile:
+        if device:
+            watch_forever_notes.load_device(device)
+        else:
+            watch_forever_notes.load_connection(
+                Path(profile), region=settings["region"]
+            )
         notes_addon = addons / NOTES_ADDON
         folders.append(notes_addon)
         notes_hashes = {}
@@ -388,6 +393,10 @@ def remove(root, *, configure=task_action):
                 and path.resolve() != Path(sys.executable).resolve()
             ):
                 path.unlink()
+    if device := saved.get("upload_device"):
+        forever_pairing.delete_secret(
+            forever_pairing.device_target(device["url"], device["installation_id"])
+        )
     config.unlink()
 
 
@@ -405,14 +414,19 @@ def watch_installed(config):
             time.sleep(2)
     saved = account / "SavedVariables"
     profile = settings.get("upload_profile")
-    if profile:
+    device = settings.get("upload_device")
+    if device or profile:
         try:
-            connection = watch_forever_notes.load_connection(
-                Path(profile), region=settings["region"]
+            connection = (
+                watch_forever_notes.load_device(device)
+                if device
+                else watch_forever_notes.load_connection(
+                    Path(profile), region=settings["region"]
+                )
             )
-        except (OSError, ValueError):
+        except (OSError, ValueError, KeyError, TypeError):
             print(
-                "Website upload is waiting for a valid upload profile. Run Setup to update it.",
+                "Website upload needs a valid connection. Run Setup to pair this installation.",
                 flush=True,
             )
         else:
@@ -459,7 +473,14 @@ def setup_window():
     guild = tk.StringVar(value=saved.get("guild", DEFAULT_GUILD))
     region = tk.StringVar(value=saved.get("region", "us"))
     ruleset = tk.StringVar(value=saved.get("ruleset", "normal"))
-    profile = tk.StringVar(value=saved.get("upload_profile", ""))
+    environment = tk.StringVar(value="Production")
+    pairing_code = tk.StringVar()
+    gateway_user = tk.StringVar()
+    gateway_password = tk.StringVar()
+    for name, host in forever_pairing.UPLOAD_HOSTS.items():
+        if saved.get("upload_device", {}).get("url", "").startswith(f"https://{host}/"):
+            environment.set(name)
+
     ttk.Label(panel, text=APP, font=("Segoe UI", 16, "bold")).grid(
         row=0, columnspan=3, sticky="w", pady=(0, 14)
     )
@@ -516,19 +537,38 @@ def setup_window():
         state="readonly",
     ).grid(row=5, column=1, sticky="ew")
 
-    label("Website upload profile", 6)
-    ttk.Entry(panel, textvariable=profile, width=48).grid(row=6, column=1, sticky="ew")
-
-    def browse_profile():
-        selected = filedialog.askopenfilename(
-            title="Choose the guild website upload profile", parent=window
-        )
-        if selected:
-            profile.set(selected)
-
-    ttk.Button(panel, text="Browse…", command=browse_profile).grid(
-        row=6, column=2, padx=(8, 0)
+    label("Website environment", 6)
+    ttk.Combobox(
+        panel,
+        textvariable=environment,
+        values=tuple(forever_pairing.UPLOAD_HOSTS),
+        state="readonly",
+    ).grid(row=6, column=1, sticky="ew")
+    label("Pairing code", 7)
+    ttk.Entry(panel, textvariable=pairing_code, show="•").grid(
+        row=7, column=1, sticky="ew"
     )
+    ttk.Label(panel, text="Add a code to connect to the website.").grid(
+        row=8, column=1, sticky="w"
+    )
+    gateway = ttk.Frame(panel)
+    gateway.grid(row=9, columnspan=3, sticky="ew", pady=(6, 0))
+    ttk.Label(gateway, text="Site username").grid(row=0, column=0, sticky="w")
+    ttk.Entry(gateway, textvariable=gateway_user).grid(row=0, column=1, sticky="ew")
+    ttk.Label(gateway, text="Site password").grid(row=1, column=0, sticky="w")
+    ttk.Entry(gateway, textvariable=gateway_password, show="•").grid(
+        row=1, column=1, sticky="ew"
+    )
+    gateway.columnconfigure(1, weight=1)
+
+    def show_gateway(*_args):
+        if environment.get() == "Production":
+            gateway.grid_remove()
+        else:
+            gateway.grid()
+
+    environment.trace_add("write", show_gateway)
+    show_gateway()
 
     def finish():
         try:
@@ -546,8 +586,25 @@ def setup_window():
             setup = settings_for(
                 folder, chosen, guild.get(), region.get(), ruleset.get()
             )
-            if profile.get().strip():
-                setup["upload_profile"] = str(Path(profile.get().strip()).resolve())
+            if pairing_code.get().strip():
+                auth = None
+                if environment.get() != "Production":
+                    if not gateway_user.get() or not gateway_password.get():
+                        raise ValueError(
+                            "Enter both sign-in fields for the protected website."
+                        )
+                    auth = (gateway_user.get(), gateway_password.get())
+                setup["upload_device"] = forever_pairing.pair(
+                    environment.get(),
+                    pairing_code.get(),
+                    guild=setup["guild"],
+                    region=setup["region"],
+                    auth=auth,
+                )
+            elif saved.get("upload_device"):
+                setup["upload_device"] = saved["upload_device"]
+            elif saved.get("upload_profile"):
+                setup["upload_profile"] = saved["upload_profile"]
             install(base, setup, Path(sys.executable))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             messagebox.showerror(APP, str(exc), parent=window)
@@ -557,7 +614,7 @@ def setup_window():
             (
                 "Setup is complete. Restart WoW once to load the addons. "
                 "After a reload or logout, check last-upload.json for the website receipt."
-                if profile.get().strip()
+                if setup.get("upload_device") or setup.get("upload_profile")
                 else "Setup is complete. Restart WoW once to load the addon. The companion will update the JSON when you log out normally."
             ),
             parent=window,
@@ -583,7 +640,7 @@ def setup_window():
         window.destroy()
 
     buttons = ttk.Frame(panel)
-    buttons.grid(row=7, columnspan=3, sticky="e", pady=(14, 0))
+    buttons.grid(row=10, columnspan=3, sticky="e", pady=(14, 0))
     if receipt.exists():
         ttk.Button(buttons, text="Remove", command=uninstall).grid(
             row=0, column=0, padx=8

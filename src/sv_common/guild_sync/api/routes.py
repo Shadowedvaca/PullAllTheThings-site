@@ -206,6 +206,10 @@ async def forever_addon_upload(
     x_api_key: str | None = Header(default=None),
 ):
     """Return the completed result after the guild notes transaction commits."""
+    from guild_portal.config import get_settings
+
+    if get_settings().app_env == "production":
+        raise HTTPException(404, "Not found")
     try:
         result = await apply_forever_notes(pool, payload, x_api_key)
     except PermissionError as exc:
@@ -222,6 +226,10 @@ async def forever_addon_upload_status(
     x_api_key: str | None = Header(default=None),
 ):
     """Show the latest completed upload for this credential's guild."""
+    from guild_portal.config import get_settings
+
+    if get_settings().app_env == "production":
+        raise HTTPException(404, "Not found")
     try:
         result = await latest_forever_note_import(pool, scope_key, x_api_key)
     except PermissionError as exc:

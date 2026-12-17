@@ -281,6 +281,9 @@ def test_setup_prefills_the_guild_and_installs_the_detected_account(
         def set(self, value):
             self.value = value
 
+        def trace_add(self, mode, callback):
+            self.callback = callback
+
     class Widget:
         def __init__(self, *args, **options):
             self.options = options
@@ -288,6 +291,9 @@ def test_setup_prefills_the_guild_and_installs_the_detected_account(
                 commands[options["text"]] = options["command"]
 
         def grid(self, **options):
+            return None
+
+        def grid_remove(self):
             return None
 
         def columnconfigure(self, *args, **options):

@@ -1,0 +1,68 @@
+{% extends "base_admin.html" %}
+{% block title %}Forever Uploads — Admin{% endblock %}
+{% block nav_data_quality %}active{% endblock %}
+{% block content %}
+<h1>Forever Uploads</h1>
+<p><a href="/admin/data-quality">Back to Data Quality</a></p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if pairing_code %}
+<section class="card" aria-labelledby="pair-device-heading">
+    <h2 id="pair-device-heading">Pair an installation</h2>
+    <p>Give this code to the approved officer through a private channel. It expires in 15 minutes.</p>
+    <label for="pairing-code">Pairing code</label>
+    <input id="pairing-code" value="{{ pairing_code }}" readonly autocomplete="off" spellcheck="false" size="70">
+    <p>In Forever Roster Export Setup, choose the website environment and paste this code.</p>
+</section>
+{% endif %}
+<section class="card">
+    <h2>Add an installation</h2>
+    {% if not upload_url %}
+    <p>The upload endpoint is disabled in this environment.</p>
+    {% elif not scopes %}
+    <p>Configure a Forever guild scope before issuing pairing codes.</p>
+    {% else %}
+    <form method="post">
+        <label for="scope-key">Guild</label>
+        <select id="scope-key" name="scope_key" required>
+        {% for scope in scopes %}
+            <option value="{{ scope.scope_key }}">{{ scope.guild_name }} ({{ scope.region }} / {{ scope.ruleset }})</option>
+        {% endfor %}
+        </select>
+        <label for="installation-label">Installation name</label>
+        <input id="installation-label" name="label" maxlength="80" required>
+        <button class="btn btn-primary" type="submit">Issue pairing code</button>
+    </form>
+    {% endif %}
+</section>
+<section class="card">
+    <h2>Installations</h2>
+    {% if not installations %}
+    <p>No installations have been issued.</p>
+    {% else %}
+    <table class="data-table">
+        <thead><tr><th>Installation</th><th>Guild</th><th>Status</th><th>Last accepted upload (UTC)</th><th></th></tr></thead>
+        <tbody>
+        {% for installation in installations %}
+        <tr>
+            <td>{{ installation.label }}</td><td>{{ installation.scope_key }}</td>
+            <td>
+            {% if installation.revoked_at %}Revoked
+            {% elif installation.paired_at %}Paired
+            {% elif installation.pairing_expired %}Code expired
+            {% else %}Awaiting pairing{% endif %}
+            </td>
+            <td>{{ installation.last_upload_at.strftime('%Y-%m-%d %H:%M') if installation.last_upload_at else '—' }}</td>
+            <td>
+            {% if not installation.revoked_at %}
+            <form method="post" action="/admin/data-quality/forever-uploads/{{ installation.id }}/revoke">
+                <button class="btn btn-secondary" type="submit" aria-label="Revoke {{ installation.label }}">Revoke</button>
+            </form>
+            {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</section>
+{% endblock %}

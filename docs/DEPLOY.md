@@ -114,7 +114,7 @@ Three environments on **three separate servers**. Dev and test are shared CX23 n
 └── ...
 ```
 
-- `guild-portal-app-prod-1` / `guild-portal-db-prod-1` — port 8100
+- `guild-portal-app-prod-1` / `guild-portal-db-prod-1` — host loopback port 8100
 - Nginx proxies `pullallthethings.com` → 8100
 
 ```bash
@@ -144,7 +144,7 @@ docker compose -f /opt/guild-portal/docker-compose.guild.yml restart app-prod
 └── ...
 ```
 
-- Service names: `app`, `db` — port 8100
+- Service names: `app`, `db` — host loopback port 8100
 - Nginx proxies `dev.pullallthethings.com` → 8100 (behind htpasswd auth)
 
 ```bash
@@ -173,6 +173,44 @@ docker compose -f /opt/guild-portal/docker-compose.test.yml logs app -f
 ```
 
 ---
+
+## Forever upload ingress
+
+The Windows Production target is
+`https://uploads.pullallthethings.com/api/guild-sync/forever-upload`.
+Developer and test validation use the same path on the protected Development
+and Test site hostnames. The Production app container binds to host loopback,
+and the database stays on the Docker network.
+
+For an approved Production rollout, use
+[`deploy/nginx/uploads.pullallthethings.com.conf`](../deploy/nginx/uploads.pullallthethings.com.conf)
+with the existing [Production portal vhost](../deploy/nginx/pullallthething.com.conf).
+The upload vhost forwards only the exact POST path. The main vhost denies both
+Forever upload prefixes. Follow the DNS and deployment owner approval process.
+Provision the upload hostname's TLS certificate with the approved certificate
+process before enabling its vhost. Validate the effective Nginx configuration
+with `nginx -t` before reload. Ensure no older/default vhost forwards the
+upload prefixes and test from outside on IPv4 and IPv6 where configured.
+Do not publish the app or database port through the firewall.
+
+After the hardened gateway is ready, set `FOREVER_UPLOAD_URL` in the approved
+environment configuration to the exact HTTPS URL above. The app uses the
+configured hostname and path to admit uploads. An empty value disables
+pairing and uploads. Development and Test configure their own hostnames in
+Compose. They keep the existing site password in front of the endpoint.
+
+Verify HTTPS, a 401 for the upload POST without a device credential, a 405 for
+GET on the upload route, a denial on the main hostname, and external denial
+of direct app and database connections. Verify request size and rate behavior
+in an isolated gateway or approved non-production test. Smoke checks in
+Production must avoid writing synthetic data to the guild.
+
+For a quick rollback, disable the upload route at Nginx. The ordinary website
+and local JSON exporter continue to function. Clear `FOREVER_UPLOAD_URL` in
+the app configuration at the next authorized restart to disable both pairing
+and upload admission. Preserve import receipts and revoke any affected keys
+from the portal before re-enabling. A destructive schema rollback uses the
+verified backup and owner authorization process.
 
 ## Known Deploy Quirks
 

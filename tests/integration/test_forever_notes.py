@@ -347,3 +347,160 @@ async def test_invalid_uploads_do_not_create_receipts(site, headers, changes, ex
         PATH + "/fixture-pve/status", headers={"X-API-Key": PVP_KEY}
     )
     assert denied.status_code == 401
+
+
+@pytest_asyncio.fixture
+async def public_site(site, guild_db, monkeypatch):
+    from guild_portal.api import forever_upload
+    from guild_portal.config import get_settings
+
+    monkeypatch.setattr(
+        get_settings(),
+        "forever_upload_url",
+        f"https://uploads.example.test{forever_upload.PATH}",
+    )
+    app = FastAPI()
+    app.include_router(forever_upload.router)
+    app.state.guild_sync_pool = guild_db
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="https://uploads.example.test"
+    ) as client:
+        yield client, forever_upload.PATH
+
+
+async def test_paired_installations_are_independent_scoped_and_revocable(
+    public_site, guild_db
+):
+    from uuid import UUID
+
+    from sv_common.guild_sync.forever_installations import (
+        issue_pairing,
+        revoke_installation,
+    )
+
+    client, path = public_site
+    pve = request_body((CHARACTER, "Completed public note"))
+    pvp = request_body(
+        (CHARACTER, "Must not change"), scope_key="fixture-pvp", ruleset="pvp"
+    )
+    code = await issue_pairing(guild_db, "fixture-pve", "Officer PC", 1)
+    another_code = await issue_pairing(guild_db, "fixture-pve", "Other officer PC", 1)
+    ident = code.split(".")[0]
+    device = f"{ident}.{'a' * 43}"
+    other = f"{another_code.split('.')[0]}.{'b' * 43}"
+    headers = {"X-API-Key": device}
+    pair_headers = {**headers, "X-Pairing-Code": code}
+    pairing = {"action": "pair"}
+    assert (await client.post(path, json=pve)).status_code == 401
+    assert (
+        await client.post(path, json=pve, headers={"X-API-Key": PVE_KEY})
+    ).status_code == 401
+    assert (await client.post(path, json=pve, headers=headers)).status_code == 401
+    assert (await client.get(path)).status_code == 405
+    assert (
+        await client.post(
+            path, json=pairing, headers={**pair_headers, "Host": "portal.example.test"}
+        )
+    ).status_code == 404
+    assert (
+        await client.post(
+            path, content=b"{}", headers={**pair_headers, "Content-Type": "text/plain"}
+        )
+    ).status_code == 415
+    response = await client.post(path, json=pairing, headers=pair_headers)
+    assert response.json() == {
+        "ok": True,
+        "data": {
+            "scope_key": "fixture-pve",
+            "region": "us",
+            "ruleset": "pve",
+            "guild_name": "Fixture Guild",
+        },
+    }
+    assert (
+        await client.post(path, json=pairing, headers=pair_headers)
+    ).status_code == 200
+    assert (
+        await client.post(
+            path,
+            json=pairing,
+            headers={**pair_headers, "X-API-Key": f"{ident}.{'c' * 43}"},
+        )
+    ).status_code == 401
+    assert (
+        await client.post(
+            path,
+            json=pairing,
+            headers={**pair_headers, "X-Pairing-Code": f"{ident}.{'z' * 43}"},
+        )
+    ).status_code == 401
+    assert (
+        await client.post(
+            path,
+            json=pairing,
+            headers={"X-API-Key": other, "X-Pairing-Code": another_code},
+        )
+    ).status_code == 200
+    assert (await client.post(path, json=pvp, headers=headers)).status_code == 401
+    first = (await client.post(path, json=pve, headers=headers)).json()["data"]
+    assert first["updated"] == 1 and first["unmatched"] == 0
+    replay = (await client.post(path, json=pve, headers={"X-API-Key": other})).json()[
+        "data"
+    ]
+    assert replay["id"] == first["id"] and replay["replay"]
+    audit = await guild_db.fetchrow(
+        """SELECT i.installation_id, m.public_note
+           FROM guild_identity.guild_note_imports i JOIN guild_identity.guild_memberships m
+           ON m.guild_id = i.guild_id WHERE i.id = $1 AND m.public_note = $2""",
+        first["id"],
+        "Completed public note",
+    )
+    assert audit["installation_id"] == UUID(hex=ident)
+    await revoke_installation(guild_db, UUID(hex=ident))
+    assert (await client.post(path, json=pve, headers=headers)).status_code == 401
+    assert (
+        await client.post(path, json=pairing, headers=pair_headers)
+    ).status_code == 401
+    assert (
+        await client.post(path, json=pve, headers={"X-API-Key": other})
+    ).status_code == 200
+
+
+async def test_expired_pairing_and_installation_budget(public_site, guild_db):
+    from uuid import UUID
+
+    from sv_common.guild_sync.forever_installations import issue_pairing
+
+    client, path = public_site
+    code = await issue_pairing(guild_db, "fixture-pve", "Fixture PC", 1)
+    ident = code.split(".")[0]
+    key = f"{ident}.{'j' * 43}"
+    headers = {"X-API-Key": key, "X-Pairing-Code": code}
+    await guild_db.execute(
+        "UPDATE guild_identity.forever_upload_installations SET pairing_expires_at = now() WHERE id = $1",
+        UUID(hex=ident),
+    )
+    assert (
+        await client.post(path, json={"action": "pair"}, headers=headers)
+    ).status_code == 401
+    await guild_db.execute(
+        """UPDATE guild_identity.forever_upload_installations
+           SET pairing_expires_at = now() + interval '1 minute' WHERE id = $1""",
+        UUID(hex=ident),
+    )
+    assert (
+        await client.post(path, json={"action": "pair"}, headers=headers)
+    ).status_code == 200
+    payload = request_body((CHARACTER, "Bounded upload"))
+    for _ in range(12):
+        assert (
+            await client.post(path, json=payload, headers=headers)
+        ).status_code == 200
+    limited = await client.post(path, json=payload, headers=headers)
+    assert limited.status_code == 429 and limited.headers["Retry-After"] == "60"
+    await guild_db.execute(
+        """UPDATE guild_identity.forever_upload_installations
+           SET window_started_at = now() - interval '1 minute' WHERE id = $1""",
+        UUID(hex=ident),
+    )
+    assert (await client.post(path, json=payload, headers=headers)).status_code == 200

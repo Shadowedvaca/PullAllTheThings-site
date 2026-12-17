@@ -1,12 +1,13 @@
 """Watch the installed Forever addon and retain the site's completed import receipt."""
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-import time
 
-from dotenv import dotenv_values
 import httpx
+from dotenv import dotenv_values
 
+from . import forever_pairing
 from .export_roster_json import write_document
 from .forever_notes_client import (
     forever_payload,
@@ -28,6 +29,19 @@ class NotesConnection:
     scope: dict
     api_key: str = field(repr=False)
     auth: tuple[str, str] | None = field(default=None, repr=False)
+    paired: bool = False
+
+
+def load_device(device: dict) -> NotesConnection:
+    scope = {field: device[field] for field in ("scope_key", "region", "ruleset")}
+    url = validate_destination(device["url"], scope["scope_key"])
+    secret = forever_pairing.read_secret(
+        forever_pairing.device_target(url, device["installation_id"])
+    )
+    if not secret:
+        raise ValueError("Pair this installation with the website in Setup.")
+    auth = tuple(secret["auth"]) if secret.get("auth") else None
+    return NotesConnection(url, scope, secret["key"], auth, paired=True)
 
 
 def load_connection(path: Path, *, region: str) -> NotesConnection:
@@ -60,7 +74,11 @@ def load_connection(path: Path, *, region: str) -> NotesConnection:
 def upload_snapshot(export: dict, connection: NotesConnection) -> dict:
     payload = forever_payload(export, connection.scope)
     response = submit_notes(
-        connection.api_url, connection.api_key, payload, auth=connection.auth
+        connection.api_url,
+        connection.api_key,
+        payload,
+        auth=connection.auth,
+        paired=connection.paired,
     )
     if response.status_code != 200:
         raise UploadRejected(
@@ -102,6 +120,7 @@ def process_saved_notes(
 def watch(source: Path, receipt: Path, connection: NotesConnection):
     last_completed = None
     last_error = None
+    delay = 15
     while True:
         try:
             observed = file_stamp(source)
@@ -115,6 +134,7 @@ def watch(source: Path, receipt: Path, connection: NotesConnection):
                     )
                     last_completed = observed
                     last_error = None
+                    delay = 15
         except (OSError, ValueError, TypeError, KeyError, httpx.HTTPError) as exc:
             reason = str(exc) if isinstance(exc, UploadRejected) else type(exc).__name__
             if reason != last_error:
@@ -123,5 +143,6 @@ def watch(source: Path, receipt: Path, connection: NotesConnection):
                     flush=True,
                 )
                 last_error = reason
-            time.sleep(15)
+            time.sleep(delay)
+            delay = min(delay * 2, 300)
         time.sleep(5)

@@ -1,14 +1,23 @@
 """Store public guild notes using verified game-scoped memberships."""
 
-from datetime import datetime, timezone
+import json
+from datetime import UTC, datetime
 from hashlib import sha256
 from hmac import compare_digest
-import json
 from typing import Annotated, Literal
 
 import asyncpg
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from pydantic import field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from sv_common.guild_sync.forever_installations import authorize_installation
 
 ScopeKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")]
 SourceKey = Annotated[str, StringConstraints(pattern=r"^Player-[A-Za-z0-9-]{1,73}$")]
@@ -48,7 +57,7 @@ class ForeverNoteExport(BaseModel):
 
     @model_validator(mode="after")
     def validate_export(self):
-        if self.exported_at > datetime.now(timezone.utc):
+        if self.exported_at > datetime.now(UTC):
             raise ValueError("Export timestamp is in the future")
         if len({note.character_key for note in self.notes}) != len(self.notes):
             raise ValueError("An export must include at most one note per character")
@@ -82,7 +91,7 @@ async def _authorize(
 
 def _digest(export: ForeverNoteExport) -> str:
     body = {
-        "exported_at": export.exported_at.astimezone(timezone.utc).isoformat(),
+        "exported_at": export.exported_at.astimezone(UTC).isoformat(),
         "roster_source": export.roster_source,
         "notes": sorted(
             (note.character_key, note.public_note) for note in export.notes
@@ -92,10 +101,20 @@ def _digest(export: ForeverNoteExport) -> str:
 
 
 async def apply_forever_notes(
-    pool: asyncpg.Pool, export: ForeverNoteExport, key: str | None
+    pool: asyncpg.Pool,
+    export: ForeverNoteExport,
+    key: str | None,
+    *,
+    installed: bool = False,
 ) -> dict:
     async with pool.acquire() as conn, conn.transaction():
-        guild = await _authorize(conn, export.scope_key, key, lock=True)
+        if installed:
+            installation_id, guild = await authorize_installation(
+                conn, export.scope_key, key
+            )
+        else:
+            installation_id = None
+            guild = await _authorize(conn, export.scope_key, key, lock=True)
         if (guild["region"], guild["ruleset"], guild["guild_name"].casefold()) != (
             export.region,
             export.ruleset,
@@ -159,8 +178,8 @@ async def apply_forever_notes(
             f"""
             INSERT INTO guild_identity.guild_note_imports
                 (guild_id, payload_digest, exported_at, roster_source, received, updated,
-                 unchanged, unmatched, stale, conflicting, completed_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+                 unchanged, unmatched, stale, conflicting, completed_at, installation_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), $11)
             RETURNING {_IMPORT_FIELDS}
             """,
             guild["id"],
@@ -173,6 +192,7 @@ async def apply_forever_notes(
             len(export.notes) - len(memberships),
             stale,
             conflicting,
+            installation_id,
         )
         return dict(result, replay=False)
 

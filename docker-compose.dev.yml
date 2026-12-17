@@ -26,8 +26,9 @@ services:
     environment:
       COMMIT_SHA: ${COMMIT_SHA:-unknown}
       APP_ENV: development
+      FOREVER_UPLOAD_URL: https://dev.pullallthethings.com/api/guild-sync/forever-upload
     ports:
-      - "8100:8100"
+      - "127.0.0.1:8100:8100"
 
 volumes:
   guild_pgdata:

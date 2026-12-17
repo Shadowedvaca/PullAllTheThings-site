@@ -30,6 +30,7 @@ class Settings(BaseSettings):
 
     # Companion app API key
     guild_sync_api_key: str = ""
+    forever_upload_url: str = ""
 
     # Public-facing app URL (used for OAuth redirect URIs — no trailing slash)
     # e.g. https://dev.pullallthethings.com

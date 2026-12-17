@@ -7,6 +7,9 @@
 ## Fixes/Changes
 
 - Match uploads to the configured guild and verified character identity.
+- Pair each Windows installation with a revocable website upload credential.
+- Provide an HTTPS upload gateway with request limits and a dedicated
+  application disable switch.
 - Preserve files that occupy the Windows addon's installation path when repairing setup.
 
 ## Validation
@@ -16,8 +19,10 @@
 
 ## Deployment/Migrations
 
-- Join both database histories at one Alembic head.
-- Enable uploads with the configured guild's scoped credential.
+- Join both database histories, then add upload installations and their
+  receipt attribution.
+- Configure the dedicated Nginx endpoint and its HTTPS hostname before
+  enabling uploads. See the deployment runbook.
 
 ## Rollback
 

@@ -86,6 +86,12 @@ The fixture distinguishes an actual roster event, a readable client cache,
 and unavailable fields. The first in-client run still verifies Forever
 behavior with a fresh login and the guild window closed.
 
+The public upload profile exercises the exact Nginx route and validates
+pairing, revocation, cross-guild denial, request bounds, idempotent receipts,
+and a committed write in isolated PostgreSQL. The operator walkthrough uses
+a paired Windows installation from outside the private network and matches
+a completed receipt to the intended membership.
+
 ## Provider boundaries
 
 Discord, Blizzard, Raider.IO, Warcraft Logs, Wowhead, Archon, Icy Veins, Method,

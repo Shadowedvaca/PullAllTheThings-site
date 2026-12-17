@@ -1,7 +1,7 @@
 """Build scoped Forever public-note requests and verify committed imports."""
 
-from datetime import datetime, timezone
 import re
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 import httpx
@@ -57,7 +57,7 @@ def forever_payload(export: dict, scope: dict) -> dict:
         **scope,
         "game": "forever",
         "guild_name": guild_name,
-        "exported_at": datetime.fromtimestamp(exported_at, timezone.utc).isoformat(),
+        "exported_at": datetime.fromtimestamp(exported_at, UTC).isoformat(),
         "roster_source": roster_source,
         "notes": notes,
     }
@@ -85,9 +85,9 @@ def matching_receipt(receipt: dict, payload: dict) -> dict | None:
     return completed
 
 
-def submit_notes(api_url: str, api_key: str, payload: dict, *, auth=None):
+def submit_notes(api_url: str, api_key: str, payload: dict, *, auth=None, paired=False):
     return httpx.post(
-        f"{api_url.rstrip('/')}/guild-sync/addon-upload/v2",
+        api_url if paired else f"{api_url.rstrip('/')}/guild-sync/addon-upload/v2",
         json=payload,
         headers={"X-API-Key": api_key, "Content-Type": "application/json"},
         auth=auth,

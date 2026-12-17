@@ -4,14 +4,16 @@ import logging
 import re
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func as sa_func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from guild_portal.config import get_settings
 from guild_portal.deps import get_db, get_page_member
 from guild_portal.nav import get_min_rank_for_screen, load_nav_items
 from guild_portal.services import campaign_service, rank_audit, vote_service
@@ -20,6 +22,8 @@ from sv_common.db.models import (
     AuditIssue, DiscordUser, GuildRank, Player, PlayerActionLog,
     ScreenPermission, Specialization, User, WowCharacter, PlayerCharacter,
 )
+from sv_common.guild_sync import forever_installations
+from sv_common.guild_sync.api.routes import get_db_pool
 from sv_common.guild_sync.retail_ranks import privileged_website_rank_level
 from sv_common.identity import members as member_service
 
@@ -1911,6 +1915,66 @@ async def admin_data_quality(
         "recorded": recorded,
     })
     return templates.TemplateResponse("admin/data_quality.html", ctx)
+
+
+async def _forever_upload_admin(request: Request, db: AsyncSession):
+    player = await _require_screen("data_quality", request, db)
+    if player is None or player.guild_rank is None or player.guild_rank.level < 5:
+        raise HTTPException(403, "Guild Leader access required.")
+    return player
+
+
+async def _forever_upload_page(request, db, player, pool, *, code=None, error=None):
+    context = await _base_ctx(request, player, db)
+    context.update(
+        upload_url=get_settings().forever_upload_url,
+        scopes=await pool.fetch(
+            """SELECT scope_key, guild_name, region, ruleset FROM guild_identity.guild_scopes
+               WHERE game = 'forever' ORDER BY guild_name, region, ruleset"""
+        ),
+        installations=await forever_installations.installations(pool),
+        pairing_code=code,
+        error=error,
+    )
+    return templates.TemplateResponse(
+        request, "admin/forever_upload.html", context,
+        headers={"Cache-Control": "no-store"}, status_code=400 if error else 200,
+    )
+
+
+@router.get("/data-quality/forever-uploads", response_class=HTMLResponse)
+async def admin_forever_uploads(
+    request: Request, db: AsyncSession = Depends(get_db), pool=Depends(get_db_pool)
+):
+    player = await _forever_upload_admin(request, db)
+    return await _forever_upload_page(request, db, player, pool)
+
+
+@router.post("/data-quality/forever-uploads", response_class=HTMLResponse)
+async def admin_pair_forever_upload(
+    request: Request, scope_key: str = Form(max_length=100), label: str = Form(max_length=80),
+    db: AsyncSession = Depends(get_db), pool=Depends(get_db_pool),
+):
+    player = await _forever_upload_admin(request, db)
+    if not get_settings().forever_upload_url:
+        raise HTTPException(409, "The upload endpoint is disabled.")
+    if not label.strip():
+        return await _forever_upload_page(request, db, player, pool, error="Enter an installation name.")
+    try:
+        code = await forever_installations.issue_pairing(pool, scope_key, label.strip(), player.id)
+    except ValueError as exc:
+        return await _forever_upload_page(request, db, player, pool, error=str(exc))
+    return await _forever_upload_page(request, db, player, pool, code=code)
+
+
+@router.post("/data-quality/forever-uploads/{installation_id}/revoke")
+async def admin_revoke_forever_upload(
+    request: Request, installation_id: UUID, db: AsyncSession = Depends(get_db),
+    pool=Depends(get_db_pool),
+):
+    await _forever_upload_admin(request, db)
+    await forever_installations.revoke_installation(pool, installation_id)
+    return RedirectResponse("/admin/data-quality/forever-uploads", status_code=303)
 
 
 @router.get("/data-quality/rank-review", include_in_schema=False)

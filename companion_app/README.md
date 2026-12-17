@@ -46,25 +46,23 @@ Place the `.bat` file in your startup folder.
 
 ## Forever public guild notes
 
-Install the repository's **GuildSyncForever** folder in the Forever client's
-AddOns folder. Run the companion with a separate Forever profile. Set
-`GUILD_SYNC_PROFILE` to `forever` and point `WOW_SAVED_VARIABLES_PATH` at that
-client's SavedVariables folder. Use the configured Forever guild key, region,
-and ruleset and that guild's notes upload credential. The protected Development
-endpoint also accepts HTTP Basic credentials through the optional companion
-settings. Store credentials in the local companion configuration.
+Use the [Windows installer](#windows-installer) to pair an officer's installation
+with the website. Paired Production installations use
+`https://uploads.pullallthethings.com/api/guild-sync/forever-upload`.
+Development and Test use the same path on their protected site hostnames.
 
-Use `/guildsyncforever self` for a one-character check or
-`/guildsyncforever export` for the readable public notes in the current
-roster. Reload or log out after the export to write `GuildSyncForever.lua`.
-The manual command requests the roster directly and can read cached data if
-no update event arrives. A cache export reports its source separately.
+For a controlled diagnostic on protected Development or Test, the Python watcher
+also supports the legacy Forever profile. Set `GUILD_SYNC_PROFILE=forever`,
+point `WOW_SAVED_VARIABLES_PATH` at the Forever account's SavedVariables folder,
+and supply the scoped diagnostic credentials in `.env`. The legacy POST
+`/api/guild-sync/addon-upload/v2` and its scoped status GET are disabled in
+Production.
 
-The Forever profile saves an archive copy after receiving a matching
-completed website import. It keeps the game's SavedVariables file in place.
-The completion log shows updated, unchanged, unmatched, older, and
-conflicting notes. An unmatched character needs a verified membership in
-the configured guild before a later export can apply its note.
+For diagnosis, `/guildsyncforever self` captures one character, and
+`/guildsyncforever export` captures readable public notes across the roster.
+The addon requests the roster directly. Its export distinguishes a fresh
+roster event from the client cache. Reload or log out to flush the
+`GuildSyncForever.lua` SavedVariables file.
 
 ## Troubleshooting
 
@@ -164,23 +162,30 @@ or broken link occupies the folder name, Setup saves that entry in a
 
 ### Send public guild notes to the website
 
-Choose your existing guild-scoped connection file in **Website upload profile**
-during Setup. It uses the Forever fields in `.env.example`. Keep the connection
-file in your own Windows account. Setup stores its path and leaves the
-credential in that file.
+1. In the portal, the Guild Leader opens **Admin → Data Quality → Forever
+   Uploads**, selects the configured guild, and issues a pairing code for that
+   desktop. The officer receives the code privately.
+2. In Setup, choose **Production**, paste the code, and select **Install**
+   within 15 minutes. Use **Development** or **Test** only for a check approved
+   for that environment. Those environments also require the protected site's
+   username and password.
+3. Restart WoW after setup. The addon requests the roster automatically on login
+   and periodically during play. A normal logout, exit, or UI reload saves the
+   data for the sign-in companion to upload. The website must already have
+   verified memberships for the exported characters.
 
-With a profile selected, Setup also installs the Forever public notes addon.
-Restart WoW after setup. The addon requests the guild roster automatically on
-login and periodically during play. After a normal logout or reload, the
-companion submits readable public notes to the configured website. The target
-must accept the scoped Forever notes API and have verified memberships for
-the exported characters. The client uses the website's configured ruleset
-from the connection file.
+Setup stores the installation credential in Windows Credential Manager under
+the Windows account that runs the companion. The same installer can be shared
+with other officers. Each installation gets its own code. Revoke a lost or
+retired device from **Forever Uploads**.
 
 Open `last-upload.json` in the companion's output folder to see the website's
 completion time and counts for updated, unchanged, and unmatched notes. The
-receipt appears after the site's database transaction commits. Keep the local
-JSON export for roster checks.
+receipt appears after the site's database transaction commits. If the website
+is unreachable or rate-limits a request, the watcher retries with increasing
+delays. The local JSON refresh continues. For persistent HTTP 401 responses,
+check the chosen environment and ask the Guild Leader to verify the
+installation's status before pairing again.
 
 ### Build and smoke-test on Windows
 
