@@ -900,6 +900,85 @@ class DiscordUser(Base):
     player: Mapped[Optional["Player"]] = relationship(back_populates="discord_user")
 
 
+class GuildScope(Base):
+    """Configured guild identity within a game and ruleset."""
+
+    __tablename__ = "guild_scopes"
+    __table_args__ = (
+        UniqueConstraint("game", "region", "ruleset", "guild_name"),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scope_key: Mapped[str] = mapped_column(String(100), unique=True)
+    game: Mapped[str] = mapped_column(String(30))
+    region: Mapped[str] = mapped_column(String(16))
+    ruleset: Mapped[str] = mapped_column(String(64))
+    guild_name: Mapped[str] = mapped_column(String(100))
+    notes_key_digest: Mapped[Optional[str]] = mapped_column(String(64))
+
+
+class ScopedCharacter(Base):
+    """Character identity scoped to the game, region, and ruleset."""
+
+    __tablename__ = "scoped_characters"
+    __table_args__ = (
+        UniqueConstraint("game", "region", "ruleset", "source_key"),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    game: Mapped[str] = mapped_column(String(30))
+    region: Mapped[str] = mapped_column(String(16))
+    ruleset: Mapped[str] = mapped_column(String(64))
+    source_key: Mapped[str] = mapped_column(String(80))
+    character_name: Mapped[str] = mapped_column(String(50))
+    realm_name: Mapped[str] = mapped_column(String(100))
+
+
+class GuildMembership(Base):
+    """Verified guild membership and its public note."""
+
+    __tablename__ = "guild_memberships"
+    __table_args__ = {"schema": "guild_identity"}
+
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.guild_scopes.id"), primary_key=True
+    )
+    character_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.scoped_characters.id"), primary_key=True
+    )
+    verified_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    removed_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    public_note: Mapped[Optional[str]] = mapped_column(Text)
+    note_exported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    note_imported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+
+
+class GuildNoteImport(Base):
+    """Completed, replay-safe evidence for an isolated guild notes upload."""
+
+    __tablename__ = "guild_note_imports"
+    __table_args__ = (
+        UniqueConstraint("guild_id", "payload_digest"),
+        Index("ix_guild_note_imports_completed", "guild_id", "completed_at"),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    guild_id: Mapped[int] = mapped_column(ForeignKey("guild_identity.guild_scopes.id"))
+    payload_digest: Mapped[str] = mapped_column(String(64))
+    exported_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    roster_source: Mapped[str] = mapped_column(String(20))
+    received: Mapped[int] = mapped_column(Integer)
+    updated: Mapped[int] = mapped_column(Integer)
+    unchanged: Mapped[int] = mapped_column(Integer)
+    unmatched: Mapped[int] = mapped_column(Integer)
+    stale: Mapped[int] = mapped_column(Integer)
+    conflicting: Mapped[int] = mapped_column(Integer)
+    completed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+
+
 class WowCharacter(Base):
     """WoW character from guild roster (Blizzard API + GuildSync addon)."""
 

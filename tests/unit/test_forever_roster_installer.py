@@ -185,6 +185,54 @@ def test_rolls_back_partial_install_when_startup_fails(client, tmp_path):
     assert list((root / "bin").iterdir()) == []
 
 
+def test_configured_install_watches_and_removes_the_website_notes_addon(
+    client, tmp_path, monkeypatch
+):
+    game, account = client
+    profile = tmp_path / "upload.env"
+    profile.write_text(
+        chr(10).join((
+            "GUILD_SYNC_API_URL=http://127.0.0.1/api",
+            "GUILD_SYNC_API_KEY=synthetic-upload-token",
+            "GUILD_SYNC_FOREVER_GUILD=fixture-pve",
+            "GUILD_SYNC_FOREVER_REGION=us",
+            "GUILD_SYNC_FOREVER_RULESET=pve",
+        )),
+        encoding="utf-8",
+    )
+    exe = tmp_path / "Setup.exe"
+    exe.write_bytes(b"bundled companion")
+    settings = setup.settings_for(game, account, "Fixture Guild", "us", "normal")
+    settings["upload_profile"] = str(profile)
+    root = tmp_path / "app data"
+    setup.install(root, settings, exe, configure=lambda *_: None)
+    notes_addon = game / "Interface" / "AddOns" / setup.NOTES_ADDON
+    assert (notes_addon / "GuildSyncForever.lua").is_file()
+    receipt = root / "settings.json"
+    assert b"synthetic-upload-token" not in receipt.read_bytes()
+
+    received = []
+
+    class RecordingThread:
+        def __init__(self, *, target, args, daemon):
+            assert target is setup.watch_forever_notes.watch and daemon
+            received.extend(args)
+
+        def start(self):
+            received.append("started")
+
+    monkeypatch.setattr(setup, "Thread", RecordingThread)
+    monkeypatch.setattr(setup.watch_forever_roster, "main", lambda args: None)
+    setup.watch_installed(receipt)
+    assert received[0] == account / "SavedVariables" / "GuildSyncForever.lua"
+    assert received[1] == root / "last-upload.json"
+    assert received[2].scope["scope_key"] == "fixture-pve"
+    assert received[3] == "started"
+    setup.remove(root, configure=lambda *_: None)
+    assert not (notes_addon / "GuildSyncForever.lua").exists()
+    assert profile.is_file()
+
+
 def test_watcher_detects_account_when_created(client, tmp_path, monkeypatch):
     game, account = client
     config = tmp_path / "settings.json"

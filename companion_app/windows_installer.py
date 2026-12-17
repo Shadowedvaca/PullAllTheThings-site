@@ -11,15 +11,18 @@ import stat
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile, mkdtemp
+from threading import Thread
 import time
 
-from companion_app import watch_forever_roster
+from companion_app import watch_forever_notes, watch_forever_roster
 
 
 APP = "Forever Roster Export"
 ADDON = "ForeverRosterExport"
+NOTES_ADDON = "GuildSyncForever"
 TASK = "PATT Forever Roster Export"
 ADDON_FILES = ("Config.lua", "ForeverRosterExport.lua", "ForeverRosterExport.toc")
+NOTES_ADDON_FILES = ("GuildSyncForever.lua", "GuildSyncForever.toc")
 DEFAULT_GUILD = "Pull All The Things"
 
 TASK_SCRIPT = r"""
@@ -102,13 +105,13 @@ def app_directory():
     return Path(os.environ["LOCALAPPDATA"]) / "PATT" / ADDON
 
 
-def addon_payload():
+def addon_payload(name=ADDON):
     base = (
         Path(sys._MEIPASS)
         if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parents[1]
     )
-    return base / "wow_addon" / ADDON
+    return base / "wow_addon" / name
 
 
 def forever_folder(path):
@@ -293,7 +296,9 @@ def install(root, settings, executable, *, configure=task_action):
     app = executable.read_bytes()
     app_hash = hashlib.sha256(app).hexdigest()
     installed = root / "bin" / f"ForeverRosterExport-{app_hash[:16]}.exe"
-    addon = Path(settings["game"]) / "Interface" / "AddOns" / ADDON
+    addons = Path(settings["game"]) / "Interface" / "AddOns"
+    addon = addons / ADDON
+    folders = [addon]
     files = {}
     hashes = {}
     for name in ADDON_FILES:
@@ -307,15 +312,36 @@ def install(root, settings, executable, *, configure=task_action):
         previous_config = old.get("addon_hashes", {}).get("Config.lua")
         if previous_config and (addon / "Config.lua").exists():
             hashes.setdefault("Config.lua", previous_config)
+    notes_hashes = old.get("notes_addon_hashes", {}) if existing_path.exists() else {}
+    profile = settings.get("upload_profile")
+    if profile:
+        watch_forever_notes.load_connection(
+            Path(profile), region=settings["region"]
+        )
+        notes_addon = addons / NOTES_ADDON
+        folders.append(notes_addon)
+        notes_hashes = {}
+        for name in NOTES_ADDON_FILES:
+            content = (addon_payload(NOTES_ADDON) / name).read_bytes()
+            files[notes_addon / name] = content
+            notes_hashes[name] = hashlib.sha256(content).hexdigest()
+
     if not installed.exists():
         files[installed] = app
     elif hashlib.sha256(installed.read_bytes()).hexdigest() != app_hash:
         raise OSError("The installed executable differs from the setup package.")
-    receipt = dict(settings, addon_hashes=hashes, executable=installed.name)
+    receipt = dict(
+        settings, addon_hashes=hashes, notes_addon_hashes=notes_hashes,
+        executable=installed.name,
+    )
     files[existing_path] = json.dumps(receipt, indent=2).encode("utf-8")
     changed = {}
-    backup = prepare_addon_folder(addon)
+    backups = []
     try:
+        for folder in folders:
+            backup = prepare_addon_folder(folder)
+            if backup is not None:
+                backups.append((folder, backup))
         for path, content in files.items():
             before = path.read_bytes() if path.exists() else None
             if before != content:
@@ -328,8 +354,8 @@ def install(root, settings, executable, *, configure=task_action):
                 path.unlink(missing_ok=True)
             else:
                 replace_bytes(path, before)
-        if backup is not None:
-            restore_addon_backup(addon, backup, remove_new_folder=True)
+        for folder, backup in reversed(backups):
+            restore_addon_backup(folder, backup, remove_new_folder=True)
         raise
     return installed
 
@@ -340,16 +366,20 @@ def remove(root, *, configure=task_action):
         raise ValueError("This installer has no setup to remove.")
     saved = json.loads(config.read_text(encoding="utf-8"))
     game = forever_folder(saved["game"])
-    addon = game / "Interface" / "AddOns" / ADDON
+    addons = game / "Interface" / "AddOns"
     configure(root)
-    for name, digest in saved["addon_hashes"].items():
-        path = addon / name
-        if (
-            name in ADDON_FILES
-            and path.is_file()
-            and hashlib.sha256(path.read_bytes()).hexdigest() == digest
-        ):
-            path.unlink()
+    for addon, names, hashes in (
+        (ADDON, ADDON_FILES, saved["addon_hashes"]),
+        (NOTES_ADDON, NOTES_ADDON_FILES, saved.get("notes_addon_hashes", {})),
+    ):
+        for name, digest in hashes.items():
+            path = addons / addon / name
+            if (
+                name in names
+                and path.is_file()
+                and hashlib.sha256(path.read_bytes()).hexdigest() == digest
+            ):
+                path.unlink()
     bin_dir = root / "bin"
     if bin_dir.is_dir():
         for path in bin_dir.iterdir():
@@ -373,7 +403,22 @@ def watch_installed(config):
                 account = candidates[0]
                 break
             time.sleep(2)
-    source = account / "SavedVariables" / f"{ADDON}.lua"
+    saved = account / "SavedVariables"
+    profile = settings.get("upload_profile")
+    if profile:
+        try:
+            connection = watch_forever_notes.load_connection(
+                Path(profile), region=settings["region"]
+            )
+        except (OSError, ValueError):
+            print("Website upload is waiting for a valid upload profile. Run Setup to update it.", flush=True)
+        else:
+            Thread(
+                target=watch_forever_notes.watch,
+                args=(saved / f"{NOTES_ADDON}.lua", config.parent / "last-upload.json", connection),
+                daemon=True,
+            ).start()
+    source = saved / f"{ADDON}.lua"
     output = config.parent / "forever-roster-latest.json"
     watch_forever_roster.main(
         [
@@ -407,6 +452,7 @@ def setup_window():
     guild = tk.StringVar(value=saved.get("guild", DEFAULT_GUILD))
     region = tk.StringVar(value=saved.get("region", "us"))
     ruleset = tk.StringVar(value=saved.get("ruleset", "normal"))
+    profile = tk.StringVar(value=saved.get("upload_profile", ""))
     ttk.Label(panel, text=APP, font=("Segoe UI", 16, "bold")).grid(
         row=0, columnspan=3, sticky="w", pady=(0, 14)
     )
@@ -463,6 +509,18 @@ def setup_window():
         state="readonly",
     ).grid(row=5, column=1, sticky="ew")
 
+    label("Website upload profile", 6)
+    ttk.Entry(panel, textvariable=profile, width=48).grid(row=6, column=1, sticky="ew")
+
+    def browse_profile():
+        selected = filedialog.askopenfilename(
+            title="Choose the guild website upload profile", parent=window
+        )
+        if selected:
+            profile.set(selected)
+
+    ttk.Button(panel, text="Browse…", command=browse_profile).grid(row=6, column=2, padx=(8, 0))
+
     def finish():
         try:
             if not getattr(sys, "frozen", False):
@@ -479,13 +537,20 @@ def setup_window():
             setup = settings_for(
                 folder, chosen, guild.get(), region.get(), ruleset.get()
             )
+            if profile.get().strip():
+                setup["upload_profile"] = str(Path(profile.get().strip()).resolve())
             install(base, setup, Path(sys.executable))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             messagebox.showerror(APP, str(exc), parent=window)
             return
         messagebox.showinfo(
             APP,
-            "Setup is complete. Restart WoW once to load the addon. The companion will update the JSON when you log out normally.",
+            (
+                "Setup is complete. Restart WoW once to load the addons. "
+                "After a reload or logout, check last-upload.json for the website receipt."
+                if profile.get().strip()
+                else "Setup is complete. Restart WoW once to load the addon. The companion will update the JSON when you log out normally."
+            ),
             parent=window,
         )
         os.startfile(base)
@@ -509,7 +574,7 @@ def setup_window():
         window.destroy()
 
     buttons = ttk.Frame(panel)
-    buttons.grid(row=6, columnspan=3, sticky="e", pady=(14, 0))
+    buttons.grid(row=7, columnspan=3, sticky="e", pady=(14, 0))
     if receipt.exists():
         ttk.Button(buttons, text="Remove", command=uninstall).grid(
             row=0, column=0, padx=8

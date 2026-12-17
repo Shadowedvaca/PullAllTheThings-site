@@ -44,6 +44,28 @@ Place the `.bat` file in your startup folder.
 4. It parses the Lua data and uploads it to the guild API
 5. The server processes the data and updates the identity system
 
+## Forever public guild notes
+
+Install the repository's **GuildSyncForever** folder in the Forever client's
+AddOns folder. Run the companion with a separate Forever profile. Set
+`GUILD_SYNC_PROFILE` to `forever` and point `WOW_SAVED_VARIABLES_PATH` at that
+client's SavedVariables folder. Use the configured Forever guild key, region,
+and ruleset and that guild's notes upload credential. The protected Development
+endpoint also accepts HTTP Basic credentials through the optional companion
+settings. Store credentials in the local companion configuration.
+
+Use `/guildsyncforever self` for a one-character check or
+`/guildsyncforever export` for the readable public notes in the current
+roster. Reload or log out after the export to write `GuildSyncForever.lua`.
+The manual command requests the roster directly and can read cached data if
+no update event arrives. A cache export reports its source separately.
+
+The Forever profile saves an archive copy after receiving a matching
+completed website import. It keeps the game's SavedVariables file in place.
+The completion log shows updated, unchanged, unmatched, older, and
+conflicting notes. An unmatched character needs a verified membership in
+the configured guild before a later export can apply its note.
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -140,10 +162,30 @@ Setup reuses an existing addon folder and preserves its configuration. If a file
 or broken link occupies the folder name, Setup saves that entry in a
 `ForeverRosterExport-backup-*` folder beside the addon before installing it.
 
+### Send public guild notes to the website
+
+Choose your existing guild-scoped connection file in **Website upload profile**
+during Setup. It uses the Forever fields in `.env.example`. Keep the connection
+file in your own Windows account. Setup stores its path and leaves the
+credential in that file.
+
+With a profile selected, Setup also installs the Forever public notes addon.
+Restart WoW after setup. The addon requests the guild roster automatically on
+login and periodically during play. After a normal logout or reload, the
+companion submits readable public notes to the configured website. The target
+must accept the scoped Forever notes API and have verified memberships for
+the exported characters. The client uses the website's configured ruleset
+from the connection file.
+
+Open `last-upload.json` in the companion's output folder to see the website's
+completion time and counts for updated, unchanged, and unmatched notes. The
+receipt appears after the site's database transaction commits. Keep the local
+JSON export for roster checks.
+
 ### Build and smoke-test on Windows
 
 ```powershell
-python -m pip install PyInstaller==6.22.3
+python -m pip install PyInstaller==6.22.3 -r companion_app/requirements.txt
 .\scripts\build-forever-roster-installer.ps1
 .\scripts\smoke-forever-roster-installer.ps1
 ```

@@ -2,24 +2,28 @@
 
 ## Highlights
 
-- The 0.24.6 changes are recorded in the versioned release note.
+- Prepare the scoped upload of readable public guild notes from WoW Forever.
 
 ## Fixes/Changes
 
-- This section tracks changes for the next release.
+- Match uploads to the configured guild and verified character identity.
+- Preserve files that occupy the Windows addon's installation path when repairing setup.
 
 ## Validation
 
-- Validation evidence will be recorded with the next change.
+- Check database upgrades from the existing Retail and Forever notes revisions.
+- Verify a completed import receipt and the stored note from a saved client export.
 
 ## Deployment/Migrations
 
-- Any deployment or migration impact from later changes will be recorded here.
+- Join both database histories at one Alembic head.
+- Enable uploads with the configured guild's scoped credential.
 
 ## Rollback
 
-- Review rollback requirements when the next change is added.
+- Retain the source SavedVariables and local roster export when disabling uploads.
+- Preserve guild note import evidence before any schema downgrade.
 
 ## Known Limitations
 
-- The current limitations are listed in the 0.24.6 release note.
+- The importer updates public notes for verified guild memberships. Guild provisioning and officer notes are outside this scope.

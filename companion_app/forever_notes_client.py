@@ -1,0 +1,96 @@
+"""Build scoped Forever public-note requests and verify committed imports."""
+
+from datetime import datetime, timezone
+import re
+from urllib.parse import urlsplit
+
+import httpx
+
+
+def validate_destination(api_url: str, scope_key: str) -> str:
+    address = api_url.strip().rstrip("/")
+    parsed = urlsplit(address)
+    loopback = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    if (
+        not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or (parsed.scheme != "https" and not (parsed.scheme == "http" and loopback))
+    ):
+        raise ValueError("Enter an HTTPS website API URL or a loopback test URL.")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", scope_key):
+        raise ValueError("Enter the website's Forever guild scope key.")
+    return address
+
+
+def forever_payload(export: dict, scope: dict) -> dict:
+    """Translate the Forever addon's public-note payload without inventing missing fields."""
+    exported_at = export.get("exportTime")
+    if export.get("version") != 2 or export.get("game") != "forever":
+        raise ValueError("Expected a version 2 Forever export")
+    if type(exported_at) is not int or exported_at <= 0:
+        raise ValueError("Forever export has no usable timestamp")
+    guild_name = export.get("guildName")
+    roster_source = export.get("rosterSource")
+    if not isinstance(guild_name, str) or not guild_name.strip():
+        raise ValueError("Forever export has no guild name")
+    if roster_source not in ("roster_update", "client_cache"):
+        raise ValueError("Forever export has no usable roster source")
+    rows = export.get("notes")
+    if isinstance(rows, dict) and set(rows) == set(range(1, len(rows) + 1)):
+        rows = [rows[index] for index in range(1, len(rows) + 1)]
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Forever export contains no readable notes")
+    notes = []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("characterKey"), str):
+            raise ValueError("Forever note has no character identity")
+        if not isinstance(row.get("publicNote"), str):
+            raise ValueError("Forever note is missing or unreadable")
+        notes.append(
+            {"character_key": row["characterKey"], "public_note": row["publicNote"]}
+        )
+
+    return {
+        **scope,
+        "game": "forever",
+        "guild_name": guild_name,
+        "exported_at": datetime.fromtimestamp(exported_at, timezone.utc).isoformat(),
+        "roster_source": roster_source,
+        "notes": notes,
+    }
+
+
+def matching_receipt(receipt: dict, payload: dict) -> dict | None:
+    if not isinstance(receipt, dict):
+        return None
+    completed = receipt.get("data")
+    if (
+        receipt.get("ok") is not True
+        or receipt.get("status") != "completed"
+        or receipt.get("scope_key") != payload["scope_key"]
+        or not isinstance(completed, dict)
+        or not completed.get("completed_at")
+        or completed.get("received") != len(payload["notes"])
+        or not isinstance(completed.get("exported_at"), str)
+        or completed.get("roster_source") != payload["roster_source"]
+    ):
+        return None
+    if datetime.fromisoformat(completed["exported_at"].replace("Z", "+00:00")) != (
+        datetime.fromisoformat(payload["exported_at"])
+    ):
+        return None
+    return completed
+
+
+def submit_notes(api_url: str, api_key: str, payload: dict, *, auth=None):
+    return httpx.post(
+        f"{api_url.rstrip('/')}/guild-sync/addon-upload/v2",
+        json=payload,
+        headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+        auth=auth,
+        follow_redirects=False,
+        timeout=15.0,
+    )

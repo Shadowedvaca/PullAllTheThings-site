@@ -23,10 +23,12 @@ class LuaParser:
     @staticmethod
     def parse_file(filepath: str, *, table_name: str = "GuildSyncDB") -> dict:
         """Parse a SavedVariables .lua file and return as Python dict."""
-        with open(filepath, "r", encoding="utf-8") as f:
-            content = f.read()
+        with open(filepath, "r", encoding="utf-8-sig") as f:
+            return LuaParser.parse(f.read(), table_name)
 
-        # Find the main assignment: GuildSyncDB = { ... }
+    @staticmethod
+    def parse(content: str, table_name: str) -> dict:
+        """Read one named table assignment without executing Lua."""
         match = re.search(rf"^\s*{re.escape(table_name)}\s*=\s*(\{{.*\}})\s*\Z", content, re.MULTILINE | re.DOTALL)
         if not match:
             raise ValueError(f"Could not find {table_name} table in file")
