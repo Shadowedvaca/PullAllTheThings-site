@@ -129,6 +129,41 @@ def test_failed_install_restores_entry_that_blocked_addon_folder(client, tmp_pat
     assert not (install_root / "settings.json").exists()
 
 
+def test_folder_creation_failure_restores_the_original_entry(client, monkeypatch):
+    game, _ = client
+    addon = game / "Interface" / "AddOns" / setup.ADDON
+    addon.parent.mkdir(parents=True)
+    addon.write_bytes(b"original file")
+    original_mkdir = Path.mkdir
+
+    def denied(path, mode=0o777, parents=False, exist_ok=False):
+        if path == addon and not exist_ok:
+            raise PermissionError("folder creation denied")
+        return original_mkdir(path, mode=mode, parents=parents, exist_ok=exist_ok)
+
+    monkeypatch.setattr(Path, "mkdir", denied)
+    with pytest.raises(PermissionError, match="folder creation denied"):
+        setup.prepare_addon_folder(addon)
+    assert addon.read_bytes() == b"original file"
+    assert not list(addon.parent.glob(f"{setup.ADDON}-backup-*"))
+
+
+def test_failed_restore_keeps_the_backup_and_unrelated_files(client):
+    game, _ = client
+    addon = game / "Interface" / "AddOns" / setup.ADDON
+    addon.parent.mkdir(parents=True)
+    addon.write_bytes(b"original file")
+    backup = setup.prepare_addon_folder(addon)
+    other_file = addon / "added by another program"
+    other_file.write_bytes(b"unrelated file")
+
+    with pytest.raises(OSError, match="It is saved at") as error:
+        setup.restore_addon_backup(addon, backup, remove_new_folder=True)
+    assert str(backup) in str(error.value)
+    assert backup.read_bytes() == b"original file"
+    assert other_file.read_bytes() == b"unrelated file"
+
+
 def test_rolls_back_partial_install_when_startup_fails(client, tmp_path):
     game, account = client
     root = tmp_path / "Desktop App"
