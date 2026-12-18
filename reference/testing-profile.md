@@ -88,7 +88,7 @@ behavior with a fresh login and the guild window closed.
 
 The public upload profile exercises the exact Nginx route and validates
 pairing, revocation, cross-guild denial, request bounds, idempotent receipts,
-and a committed write in isolated PostgreSQL. The operator walkthrough uses
+and committed guild-wide observations in isolated PostgreSQL, including a complete roster upload by either independent device and replay recovery of a previously filtered receipt. The operator walkthrough uses
 a paired Windows installation from outside the private network and matches
 a completed receipt to the intended membership.
 

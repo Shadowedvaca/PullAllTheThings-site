@@ -6,7 +6,7 @@
 
 ## Fixes/Changes
 
-- Match uploads to the configured guild and verified character identity.
+- Persist every readable public note by configured guild and exact game character ID, including unlinked characters.
 - Retry the automatic Forever notes capture when guild information arrives after login.
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Pair each Windows installation with a revocable website upload credential.
@@ -22,7 +22,7 @@
 ## Deployment/Migrations
 
 - Join both database histories, then add upload installations and their
-  receipt attribution.
+  receipt attribution and durable guild-wide note observations.
 - Configure the dedicated Nginx endpoint and its HTTPS hostname before
   enabling uploads. See the deployment runbook.
 
@@ -33,4 +33,4 @@
 
 ## Known Limitations
 
-- The importer updates public notes for verified guild memberships. Guild provisioning and officer notes are outside this scope.
+- Observations can be captured before website identity links exist. The membership projection requires verified identity, and officer notes remain outside the upload scope.

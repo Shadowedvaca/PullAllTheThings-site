@@ -50,9 +50,10 @@ def forever_payload(export: dict, scope: dict) -> dict:
             raise ValueError("Forever note has no character identity")
         if not isinstance(row.get("publicNote"), str):
             raise ValueError("Forever note is missing or unreadable")
-        notes.append(
-            {"character_key": row["characterKey"], "public_note": row["publicNote"]}
-        )
+        note = {"character_key": row["characterKey"], "public_note": row["publicNote"]}
+        if isinstance(row.get("displayName"), str) and row["displayName"]:
+            note["display_name"] = row["displayName"]
+        notes.append(note)
 
     return {
         **scope,

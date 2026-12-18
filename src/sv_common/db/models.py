@@ -980,6 +980,22 @@ class ForeverUploadInstallation(Base):
     window_uploads: Mapped[int] = mapped_column(Integer, server_default="0")
 
 
+class GuildNoteObservation(Base):
+    """Latest public note observed for one exact guild and game character key."""
+
+    __tablename__ = "guild_note_observations"
+    __table_args__ = {"schema": "guild_identity"}
+
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.guild_scopes.id"), primary_key=True
+    )
+    character_key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    display_name: Mapped[Optional[str]] = mapped_column(String(151))
+    public_note: Mapped[str] = mapped_column(Text)
+    exported_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    imported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+
+
 class GuildNoteImport(Base):
     """Completed, replay-safe evidence for an isolated guild notes upload."""
 
@@ -1002,6 +1018,7 @@ class GuildNoteImport(Base):
     updated: Mapped[int] = mapped_column(Integer)
     unchanged: Mapped[int] = mapped_column(Integer)
     unmatched: Mapped[int] = mapped_column(Integer)
+    unlinked: Mapped[Optional[int]] = mapped_column(Integer)
     stale: Mapped[int] = mapped_column(Integer)
     conflicting: Mapped[int] = mapped_column(Integer)
     completed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))

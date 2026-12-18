@@ -190,23 +190,29 @@ that window. Revoke a pending or paired device from this page. A reinstall
 under the same Windows account can reuse the stored credential.
 
 Before a guild's first upload, the approved guild setup must already identify
-the Forever game, region, ruleset, and verified memberships. Guild membership
-is matched by game character ID. Unverified and unmatched rows stay outside
-the write set. The standalone JSON roster is available independently.
+the Forever game, region, and ruleset. Each paired installation uploads the
+guild's readable public notes. The importer persists every submitted note
+by guild and exact game character ID. Verified memberships remain the
+basis of the website identity projection. The Forever Uploads panel shows
+the captured records, including characters that have no linked membership.
+The standalone JSON roster is available independently.
 
 For the first end-to-end validation, use an approved fixture on Development or
 Test and an officer's Windows PC that can reach the intended HTTPS endpoint.
 Pair the [Windows installer](../companion_app/README.md#send-public-guild-notes-to-the-website),
 log in with the guild window closed, wait for the automatic roster capture,
 and log out normally. Confirm the import receipt in `last-upload.json` and
-compare it with the exact committed Forever membership. Verify a second device
+compare the received count with the guild observations and the known
+membership's projected note. A receipt reports separately how many of the
+captured characters have yet to be linked. Verify a second device
 continues to work after revoking the first. In an isolated fixture with a
 same-named Retail character, confirm its note remains intact.
 
 The public route is `POST /api/guild-sync/forever-upload` on
 `uploads.pullallthethings.com`. Pairing and uploading use that one endpoint.
 A successful upload returns a completed receipt with the time, source, and
-counts. The gateway returns HTTP 413 for an oversized body and HTTP 429 for
+counts. Previous membership-only receipts are retained, and resubmitting
+their payloads fills the previously missing observations. The gateway returns HTTP 413 for an oversized body and HTTP 429 for
 rate limits. A sustained 401 calls for checking revocation, pairing, and the
 configured environment. The protected legacy diagnostic routes use their
 separate scoped profile only in Development or Test.

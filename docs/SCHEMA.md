@@ -1,6 +1,6 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration forever_upload_devices.**
+> **Canonical schema reference — current through migration forever_guild_note_observations.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
@@ -15,7 +15,7 @@ Migration `forever_notes_scope` adds four tables under `guild_identity`. The `fo
 - `scoped_characters` stores the game-specific character identity, including
   the exact client character key within a game, region and ruleset.
 - `guild_memberships` connects guilds and characters. The notes importer
-  writes the public note and import timestamps only on a verified, current
+  projects the latest public note and timestamps onto a verified, current
   membership whose character scope matches the guild.
 - `guild_note_imports` records terminal outcomes by guild and payload digest.
   Repeated uploads return the original completion. Older observations and
@@ -28,11 +28,20 @@ are stored as digests. Installation records track expiry, issuance, pairing,
 revocation, and bounded upload rates. Older receipts keep a null installation
 reference.
 
-The migration leaves the existing Retail character rows and links in their
-legacy tables. Forever note uploads cannot set officer notes or rank fields.
-Verified bindings must be provisioned before accepting notes for a guild.
+The `forever_guild_note_observations` migration adds the guild-wide latest
+public-note table keyed by guild and exact client character ID. Every
+readable submitted note is retained, including those without a verified
+membership. Optional observed display names are presentation metadata.
+Existing committed membership notes are backfilled with their timestamps.
+A new receipt contract distinguishes captured updates from unlinked
+identities and lets a previously filtered payload be replayed once to
+recover its observations while retaining its original receipt.
 
-## Schema Overview (current through migration forever_upload_devices)
+Retail character rows and links remain in their legacy tables. Forever
+public-note observation does not confer account ownership, rank authority,
+or access to officer notes.
+
+## Schema Overview (current through migration forever_guild_note_observations)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 

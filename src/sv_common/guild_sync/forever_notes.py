@@ -1,4 +1,4 @@
-"""Store public guild notes using verified game-scoped memberships."""
+"""Capture all readable guild notes by guild and game character key."""
 
 import json
 from datetime import UTC, datetime
@@ -25,7 +25,7 @@ ScopePart = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$
 
 _IMPORT_FIELDS = """
     id, exported_at, roster_source, received, updated, unchanged, unmatched,
-    stale, conflicting, completed_at
+    stale, conflicting, completed_at, unlinked
 """
 
 
@@ -34,11 +34,12 @@ class ForeverGuildNote(BaseModel):
 
     character_key: SourceKey
     public_note: str = Field(max_length=1024)
+    display_name: str | None = Field(default=None, min_length=1, max_length=151)
 
-    @field_validator("public_note")
+    @field_validator("public_note", "display_name")
     @classmethod
-    def valid_note_text(cls, note: str) -> str:
-        if "\0" in note:
+    def valid_note_text(cls, note: str | None) -> str | None:
+        if note is not None and "\0" in note:
             raise ValueError("A guild note cannot contain a null character")
         return note
 
@@ -91,10 +92,12 @@ async def _authorize(
 
 def _digest(export: ForeverNoteExport) -> str:
     body = {
+        "capture_contract": "guild-notes-observation-v1",
         "exported_at": export.exported_at.astimezone(UTC).isoformat(),
         "roster_source": export.roster_source,
         "notes": sorted(
-            (note.character_key, note.public_note) for note in export.notes
+            (note.character_key, note.public_note, note.display_name)
+            for note in export.notes
         ),
     }
     return sha256(json.dumps(body, ensure_ascii=False).encode()).hexdigest()
@@ -132,10 +135,69 @@ async def apply_forever_notes(
         if existing:
             return dict(existing, replay=True)
 
-        notes_by_key = {note.character_key: note.public_note for note in export.notes}
+        notes_by_key = {note.character_key: note for note in export.notes}
+        keys = list(notes_by_key)
+        observations = {
+            row["character_key"]: row
+            for row in await conn.fetch(
+                """
+                SELECT character_key, public_note, display_name, exported_at
+                FROM guild_identity.guild_note_observations
+                WHERE guild_id = $1 AND character_key = ANY($2::varchar[])
+                """,
+                guild["id"],
+                keys,
+            )
+        }
+
+        updates = []
+        names = []
+        unchanged = stale = conflicting = 0
+        for key, entry in notes_by_key.items():
+            note = entry.public_note
+            previous = observations.get(key)
+            if previous and previous["exported_at"] > export.exported_at:
+                stale += 1
+            elif previous and previous["exported_at"] == export.exported_at:
+                if previous["public_note"] == note:
+                    unchanged += 1
+                    if entry.display_name and previous["display_name"] is None:
+                        names.append((guild["id"], key, entry.display_name))
+                else:
+                    conflicting += 1
+            else:
+                updates.append(
+                    (guild["id"], key, note, export.exported_at, entry.display_name)
+                )
+
+        if updates:
+            await conn.executemany(
+                """
+                INSERT INTO guild_identity.guild_note_observations
+                    (guild_id, character_key, public_note, exported_at, imported_at, display_name)
+                VALUES ($1, $2, $3, $4, now(), $5)
+                ON CONFLICT (guild_id, character_key) DO UPDATE
+                SET public_note = EXCLUDED.public_note, exported_at = EXCLUDED.exported_at,
+                    imported_at = EXCLUDED.imported_at,
+                    display_name = COALESCE(EXCLUDED.display_name, guild_note_observations.display_name)
+                """,
+                updates,
+            )
+
+        if names:
+            await conn.executemany(
+                """
+                UPDATE guild_identity.guild_note_observations SET display_name = $3
+                WHERE guild_id = $1 AND character_key = $2 AND display_name IS NULL
+                """,
+                names,
+            )
+
+        # The capture is guild-wide. Projection into the existing membership
+        # model still uses an exact, independently verified identity.
         memberships = await conn.fetch(
             """
-            SELECT c.id, c.source_key, m.public_note, m.note_exported_at
+            SELECT m.character_id
             FROM guild_identity.guild_memberships m
             JOIN guild_identity.scoped_characters c ON c.id = m.character_id
             WHERE m.guild_id = $1 AND c.game = $2 AND c.region = $3 AND c.ruleset = $4
@@ -147,39 +209,30 @@ async def apply_forever_notes(
             export.game,
             export.region,
             export.ruleset,
-            list(notes_by_key),
+            keys,
         )
-
-        updates = []
-        unchanged = stale = conflicting = 0
-        for member in memberships:
-            note = notes_by_key[member["source_key"]]
-            previous = member["note_exported_at"]
-            if previous and previous > export.exported_at:
-                stale += 1
-            elif previous == export.exported_at:
-                if member["public_note"] == note:
-                    unchanged += 1
-                else:
-                    conflicting += 1
-            else:
-                updates.append((guild["id"], member["id"], note, export.exported_at))
-
-        if updates:
-            await conn.executemany(
+        if memberships:
+            await conn.execute(
                 """
-                UPDATE guild_identity.guild_memberships
-                SET public_note = $3, note_exported_at = $4, note_imported_at = now()
-                WHERE guild_id = $1 AND character_id = $2
+                UPDATE guild_identity.guild_memberships m
+                SET public_note = o.public_note, note_exported_at = o.exported_at,
+                    note_imported_at = o.imported_at
+                FROM guild_identity.scoped_characters c,
+                     guild_identity.guild_note_observations o
+                WHERE m.guild_id = $1 AND m.character_id = c.id
+                  AND m.character_id = ANY($2::int[])
+                  AND o.guild_id = m.guild_id AND o.character_key = c.source_key
+                  AND (m.note_exported_at IS NULL OR m.note_exported_at < o.exported_at)
                 """,
-                updates,
+                guild["id"],
+                [member["character_id"] for member in memberships],
             )
         result = await conn.fetchrow(
             f"""
             INSERT INTO guild_identity.guild_note_imports
                 (guild_id, payload_digest, exported_at, roster_source, received, updated,
-                 unchanged, unmatched, stale, conflicting, completed_at, installation_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), $11)
+                 unchanged, unmatched, stale, conflicting, completed_at, installation_id, unlinked)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, now(), $10, $11)
             RETURNING {_IMPORT_FIELDS}
             """,
             guild["id"],
@@ -189,10 +242,10 @@ async def apply_forever_notes(
             len(export.notes),
             len(updates),
             unchanged,
-            len(export.notes) - len(memberships),
             stale,
             conflicting,
             installation_id,
+            len(export.notes) - len(memberships),
         )
         return dict(result, replay=False)
 
@@ -208,3 +261,19 @@ async def latest_forever_note_import(
             guild["id"],
         )
         return dict(result) if result else None
+
+
+async def guild_observations(pool: asyncpg.Pool) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        """
+        SELECT g.scope_key, o.character_key,
+               COALESCE(o.display_name, c.character_name || '-' || c.realm_name) AS display_name,
+               o.public_note, o.exported_at
+        FROM guild_identity.guild_note_observations o
+        JOIN guild_identity.guild_scopes g ON g.id = o.guild_id AND g.game = 'forever'
+        LEFT JOIN guild_identity.scoped_characters c
+          ON c.game=g.game AND c.region=g.region AND c.ruleset=g.ruleset
+          AND c.source_key=o.character_key
+        ORDER BY g.scope_key, COALESCE(o.display_name, c.character_name), o.character_key
+        """
+    )

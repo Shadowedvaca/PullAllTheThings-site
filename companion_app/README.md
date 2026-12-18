@@ -170,9 +170,12 @@ or broken link occupies the folder name, Setup saves that entry in a
    for that environment. Those environments also require the protected site's
    username and password.
 3. Restart WoW after setup. The addon requests the roster automatically on login
-   and retries while the guild roster becomes available, then captures periodically during play. A normal logout, exit, or UI reload saves the
-   data for the sign-in companion to upload. The website must already have
-   verified memberships for the exported characters.
+   and retries while the guild roster becomes available, then captures
+   periodically during play. A normal logout, exit, or UI reload saves the
+   data for the sign-in companion to upload. Every readable public note is
+   saved under the configured guild and the game character ID. New exports
+   also include readable roster display names. Existing clients can submit
+   notes without display names.
 
 The uploader validates HTTPS using the operating system's trusted certificate
 authorities and hostname checks. Windows certificate and security updates
@@ -184,7 +187,7 @@ with other officers. Each installation gets its own code. Revoke a lost or
 retired device from **Forever Uploads**.
 
 Open `last-upload.json` in the companion's output folder to see the website's
-completion time and counts for updated, unchanged, and unmatched notes. The
+completion time and counts for updated, unchanged, stale, and conflicting observations. Captured notes are visible in Forever Uploads. Verified character-to-site membership links are tracked independently. The
 receipt appears after the site's database transaction commits. If the website
 is unreachable or rate-limits a request, the watcher retries with increasing
 delays. The local JSON refresh continues. For persistent HTTP 401 responses,

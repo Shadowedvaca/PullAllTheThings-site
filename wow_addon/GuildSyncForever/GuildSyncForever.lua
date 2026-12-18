@@ -48,7 +48,7 @@ local function collect(onlySelf)
 
     local notes, seen = {}, {}
     for index = 1, count do
-        local _, _, _, _, _, _, rawNote, _, _, _, _, _, _, _, _, _, rawKey =
+        local rawName, _, _, _, _, _, rawNote, _, _, _, _, _, _, _, _, _, rawKey =
             GetGuildRosterInfo(index)
         local key = text(rawKey)
         local note = text(rawNote)
@@ -57,14 +57,18 @@ local function collect(onlySelf)
                 notes[key] = nil
             else
                 seen[key] = true
-                notes[key] = note
+                if note ~= nil then
+                    local displayName = text(rawName)
+                    notes[key] = {characterKey = key, publicNote = note,
+                        displayName = displayName and displayName ~= "" and displayName or nil}
+                end
             end
         end
     end
 
     local result = {}
-    for key, note in pairs(notes) do
-        table.insert(result, {characterKey = key, publicNote = note})
+    for _, note in pairs(notes) do
+        table.insert(result, note)
     end
     table.sort(result, function(a, b) return a.characterKey < b.characterKey end)
     return result

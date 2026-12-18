@@ -68,12 +68,13 @@ async def forever_upload(
         raise HTTPException(409, str(exc)) from exc
     installation_id, _ = credential_parts(x_api_key)
     logger.info(
-        "Forever upload installation=%s receipt=%s received=%d updated=%d unmatched=%d replay=%s",
+        "Forever upload installation=%s receipt=%s received=%d updated=%d unmatched=%d unlinked=%d replay=%s",
         installation_id,
         result["id"],
         result["received"],
         result["updated"],
         result["unmatched"],
+        result["unlinked"],
         result["replay"],
     )
     return {

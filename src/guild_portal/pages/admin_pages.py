@@ -22,7 +22,7 @@ from sv_common.db.models import (
     AuditIssue, DiscordUser, GuildRank, Player, PlayerActionLog,
     ScreenPermission, Specialization, User, WowCharacter, PlayerCharacter,
 )
-from sv_common.guild_sync import forever_installations
+from sv_common.guild_sync import forever_installations, forever_notes
 from sv_common.guild_sync.api.routes import get_db_pool
 from sv_common.guild_sync.retail_ranks import privileged_website_rank_level
 from sv_common.identity import members as member_service
@@ -1926,7 +1926,11 @@ async def _forever_upload_admin(request: Request, db: AsyncSession):
 
 async def _forever_upload_page(request, db, player, pool, *, code=None, error=None):
     context = await _base_ctx(request, player, db)
+    observations_by_scope = {}
+    for observation in await forever_notes.guild_observations(pool):
+        observations_by_scope.setdefault(observation["scope_key"], []).append(observation)
     context.update(
+        observations_by_scope=observations_by_scope,
         upload_url=get_settings().forever_upload_url,
         scopes=await pool.fetch(
             """SELECT scope_key, guild_name, region, ruleset FROM guild_identity.guild_scopes

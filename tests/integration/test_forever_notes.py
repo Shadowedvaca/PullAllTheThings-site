@@ -133,7 +133,9 @@ async def site(guild_db):
             )
 
 
-async def test_completed_forever_note_writes_only_verified_scoped_row(site, guild_db):
+async def test_captures_all_forever_notes_and_projects_verified_scoped_row(
+    site, guild_db
+):
     headers = {"X-API-Key": PVE_KEY}
     response = await site.post(
         PATH,
@@ -150,8 +152,9 @@ async def test_completed_forever_note_writes_only_verified_scoped_row(site, guil
     result = response.json()
     assert result["status"] == "completed"
     assert result["data"]["received"] == 5
-    assert result["data"]["updated"] == 1
-    assert result["data"]["unmatched"] == 4
+    assert result["data"]["updated"] == 5
+    assert result["data"]["unmatched"] == 0
+    assert result["data"]["unlinked"] == 4
     assert result["data"]["roster_source"] == "client_cache"
     assert result["data"]["replay"] is False
     status = await site.get(PATH + "/fixture-pve/status", headers=headers)
@@ -169,6 +172,20 @@ async def test_completed_forever_note_writes_only_verified_scoped_row(site, guil
         legacy = await conn.fetchrow(
             "SELECT guild_note, officer_note FROM guild_identity.wow_characters"
         )
+        captured = await conn.fetch(
+            """SELECT g.scope_key, o.character_key, o.public_note
+               FROM guild_identity.guild_note_observations o
+               JOIN guild_identity.guild_scopes g ON g.id=o.guild_id"""
+        )
+    assert {
+        (r["scope_key"], r["character_key"]): r["public_note"] for r in captured
+    } == {
+        ("fixture-pve", CHARACTER): 'Fresh public note — "quoted"',
+        ("fixture-pve", "Player-123-RETAIL"): "Wrong game",
+        ("fixture-pve", "Player-123-UNCERTAIN"): "Unverified",
+        ("fixture-pve", "Player-123-REMOVED"): "Removed",
+        ("fixture-pve", "Player-123-MISSING"): "Unknown",
+    }
     assert {
         (row["scope_key"], row["source_key"]): row["public_note"] for row in rows
     } == {
@@ -504,3 +521,127 @@ async def test_expired_pairing_and_installation_budget(public_site, guild_db):
         UUID(hex=ident),
     )
     assert (await client.post(path, json=payload, headers=headers)).status_code == 200
+
+
+async def test_replay_of_previous_receipt_recovers_all_222_notes_from_either_device(
+    public_site, guild_db
+):
+    from sv_common.guild_sync.forever_installations import issue_pairing
+
+    client, path = public_site
+    notes = [(CHARACTER, "Verified note")] + [
+        (f"Player-GUILD-{i}", f"Public note {i}") for i in range(1, 222)
+    ]
+    payload = request_body(*notes)
+    exported_at = datetime.fromisoformat(payload["exported_at"]).astimezone(
+        timezone.utc
+    )
+    previous_digest = sha256(
+        json.dumps(
+            {
+                "exported_at": exported_at.isoformat(),
+                "roster_source": payload["roster_source"],
+                "notes": sorted(notes),
+            },
+            ensure_ascii=False,
+        ).encode()
+    ).hexdigest()
+
+    previous_id = await guild_db.fetchval(
+        """
+        INSERT INTO guild_identity.guild_note_imports
+            (guild_id,payload_digest,exported_at,roster_source,received,updated,unchanged,
+             unmatched,stale,conflicting,completed_at)
+        SELECT id,$1,$2,$3,222,1,0,221,0,0,now()
+        FROM guild_identity.guild_scopes WHERE scope_key='fixture-pve'
+        RETURNING id
+        """,
+        previous_digest,
+        exported_at,
+        payload["roster_source"],
+    )
+
+    keys = []
+    for label in ("First officer", "Second officer"):
+        code = await issue_pairing(guild_db, "fixture-pve", label, 1)
+        key = f"{code.split('.')[0]}.{'p' * 43}"
+        assert (
+            await client.post(
+                path,
+                headers={"X-API-Key": key, "X-Pairing-Code": code},
+                json={"action": "pair"},
+            )
+        ).status_code == 200
+        keys.append(key)
+
+    result = (
+        await client.post(path, json=payload, headers={"X-API-Key": keys[0]})
+    ).json()["data"]
+    assert result["id"] != previous_id
+    assert result["received"] == result["updated"] == 222
+    assert result["unmatched"] == 0 and result["unlinked"] == 221
+    replay = (
+        await client.post(path, json=payload, headers={"X-API-Key": keys[1]})
+    ).json()["data"]
+    assert replay["id"] == result["id"] and replay["replay"]
+    assert (
+        await guild_db.fetchval(
+            "SELECT unmatched FROM guild_identity.guild_note_imports WHERE id=$1",
+            previous_id,
+        )
+        == 221
+    )
+
+    changed = request_body(
+        *notes, exported_at=(exported_at + timedelta(seconds=1)).isoformat()
+    )
+    changed["notes"][1]["public_note"] = "Note from second officer"
+    changed["notes"][1]["display_name"] = "Member-Realm"
+    second = (
+        await client.post(path, json=changed, headers={"X-API-Key": keys[1]})
+    ).json()["data"]
+    assert second["received"] == second["updated"] == 222
+    assert second["unmatched"] == 0 and second["unlinked"] == 221
+    older = (
+        await client.post(
+            path,
+            json={**payload, "roster_source": "roster_update"},
+            headers={"X-API-Key": keys[0]},
+        )
+    ).json()["data"]
+    assert older["stale"] == 222
+    captured = await guild_db.fetch(
+        """SELECT o.character_key,o.public_note,o.display_name FROM guild_identity.guild_note_observations o
+           JOIN guild_identity.guild_scopes g ON g.id=o.guild_id WHERE g.scope_key='fixture-pve'"""
+    )
+    assert len(captured) == 222
+    target = next(row for row in captured if row["character_key"] == "Player-GUILD-1")
+    assert target["public_note"] == "Note from second officer"
+    assert target["display_name"] == "Member-Realm"
+
+
+async def test_legacy_client_can_refresh_note_without_erasing_observed_display_name(
+    site, guild_db
+):
+    headers = {"X-API-Key": PVE_KEY}
+    payload = request_body(("Player-999-UNKNOWN", "First"))
+    initial = (await site.post(PATH, json=payload, headers=headers)).json()["data"]
+    assert initial["updated"] == 1 and initial["unlinked"] == 1
+    enriched = {
+        **payload,
+        "notes": [{**payload["notes"][0], "display_name": "Observed-Realm"}],
+    }
+    same_note = (await site.post(PATH, json=enriched, headers=headers)).json()["data"]
+    assert same_note["unchanged"] == 1
+    next_time = datetime.fromisoformat(payload["exported_at"]) + timedelta(seconds=1)
+    newer = request_body(
+        ("Player-999-UNKNOWN", "Updated"), exported_at=next_time.isoformat()
+    )
+    assert (await site.post(PATH, json=newer, headers=headers)).json()["data"][
+        "updated"
+    ] == 1
+    row = await guild_db.fetchrow(
+        """SELECT display_name, public_note FROM guild_identity.guild_note_observations
+           WHERE character_key='Player-999-UNKNOWN'"""
+    )
+    assert dict(row) == {"display_name": "Observed-Realm", "public_note": "Updated"}

@@ -1,8 +1,8 @@
 -- Controlled API contract for the Forever notes exporter. Run from the repository root.
 local ownKey = "Player-123-ABC"
 local secret = {}
-local function row(key, note)
-    return {[7] = note, [8] = "private officer note", [17] = key}
+local function row(key, note, displayName)
+    return {[1] = displayName, [7] = note, [8] = "private officer note", [17] = key}
 end
 
 local function client(options)
@@ -94,10 +94,11 @@ unavailable.timers[16]()
 assert(not GuildSyncForeverDB.lastExport)
 assert(unavailable.messages[#unavailable.messages]:find("No readable public notes", 1, true))
 
-local automatic = client({event = true, rows = {row(ownKey, "automatic public note")}})
+local automatic = client({event = true, rows = {row(ownKey, "automatic public note", "Example-Realm")}})
 automatic.login()
 assert(automatic.requested() and automatic.timers[300])
 assert(GuildSyncForeverDB.lastExport.notes[1].publicNote == "automatic public note")
+assert(GuildSyncForeverDB.lastExport.notes[1].displayName == "Example-Realm")
 assert(GuildSyncForeverDB.lastExport.rosterSource == "roster_update")
 
 local delayed = client({inGuild = false, guildReady = false, event = true, rows = {row(ownKey, "delayed note")}})

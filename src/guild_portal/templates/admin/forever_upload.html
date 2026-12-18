@@ -1,6 +1,60 @@
 {% extends "base_admin.html" %}
-{% block title %}Forever Uploads — Admin{% endblock %}
-{% block nav_data_quality %}active{% endblock %}
+{% block title %}Forever Uploads — Admin<section class="card">
+    <h2>Captured public guild notes</h2>
+    {% for scope in scopes %}
+    {% set notes = observations_by_scope.get(scope.scope_key, []) %}
+    <details>
+        <summary>{{ scope.guild_name }} ({{ scope.region }} / {{ scope.ruleset }}) — {{ notes|length }} captured notes</summary>
+        {% if notes %}
+        <table class="data-table">
+            <thead><tr><th>Character</th><th>Public note</th><th>Captured (UTC)</th></tr></thead>
+            <tbody>
+            {% for note in notes %}
+            <tr>
+                <td>{{ note.display_name or note.character_key }}</td>
+                <td style="white-space: pre-wrap">{{ note.public_note }}</td>
+                <td>{{ note.exported_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p>No guild notes have been captured.</p>
+        {% endif %}
+    </details>
+    {% else %}
+    <p>No Forever guild scopes are configured.</p>
+    {% endfor %}
+</section>
+{% endblock %}
+{% block nav_data_quality %}active<section class="card">
+    <h2>Captured public guild notes</h2>
+    {% for scope in scopes %}
+    {% set notes = observations_by_scope.get(scope.scope_key, []) %}
+    <details>
+        <summary>{{ scope.guild_name }} ({{ scope.region }} / {{ scope.ruleset }}) — {{ notes|length }} captured notes</summary>
+        {% if notes %}
+        <table class="data-table">
+            <thead><tr><th>Character</th><th>Public note</th><th>Captured (UTC)</th></tr></thead>
+            <tbody>
+            {% for note in notes %}
+            <tr>
+                <td>{{ note.display_name or note.character_key }}</td>
+                <td style="white-space: pre-wrap">{{ note.public_note }}</td>
+                <td>{{ note.exported_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p>No guild notes have been captured.</p>
+        {% endif %}
+    </details>
+    {% else %}
+    <p>No Forever guild scopes are configured.</p>
+    {% endfor %}
+</section>
+{% endblock %}
 {% block content %}
 <h1>Forever Uploads</h1>
 <p><a href="/admin/data-quality">Back to Data Quality</a></p>
@@ -64,5 +118,32 @@
         </tbody>
     </table>
     {% endif %}
+</section>
+<section class="card">
+    <h2>Captured public guild notes</h2>
+    {% for scope in scopes %}
+    {% set notes = observations_by_scope.get(scope.scope_key, []) %}
+    <details>
+        <summary>{{ scope.guild_name }} ({{ scope.region }} / {{ scope.ruleset }}) — {{ notes|length }} captured notes</summary>
+        {% if notes %}
+        <table class="data-table">
+            <thead><tr><th>Character</th><th>Public note</th><th>Captured (UTC)</th></tr></thead>
+            <tbody>
+            {% for note in notes %}
+            <tr>
+                <td>{{ note.display_name or note.character_key }}</td>
+                <td style="white-space: pre-wrap">{{ note.public_note }}</td>
+                <td>{{ note.exported_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p>No guild notes have been captured.</p>
+        {% endif %}
+    </details>
+    {% else %}
+    <p>No Forever guild scopes are configured.</p>
+    {% endfor %}
 </section>
 {% endblock %}

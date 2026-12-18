@@ -12,6 +12,18 @@ class UploadPool:
         self.installation = None
 
     async def fetch(self, sql):
+        if "FROM guild_identity.guild_note_observations" in sql:
+            from datetime import datetime, timezone
+
+            return [
+                {
+                    "scope_key": "fixture",
+                    "character_key": "Player-123-ABC",
+                    "display_name": "Fixture-Realm",
+                    "public_note": "Captured public note",
+                    "exported_at": datetime.now(timezone.utc),
+                }
+            ]
         if "JOIN guild_identity.guild_scopes" in sql:
             return [self.installation] if self.installation else []
         return [
@@ -71,6 +83,9 @@ def test_only_guild_leader_can_issue_and_revoke_devices(
     configured_uploads.player.guild_rank = GuildRank(id=5, name="Guild Leader", level=5)
     sign_in()
     assert page.goto(url).status == 200
+    page.get_by_text("1 captured notes").click()
+    expect(page.get_by_text("Fixture-Realm")).to_be_visible()
+    expect(page.get_by_text("Captured public note")).to_be_visible()
     page.get_by_label("Installation name").fill("Fixture Officer PC")
     page.get_by_role("button", name="Issue pairing code").click()
     code = page.get_by_role("textbox", name="Pairing code").input_value()
