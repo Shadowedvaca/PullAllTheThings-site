@@ -3,9 +3,12 @@ GuildSyncForeverDB = GuildSyncForeverDB or {}
 
 local pending
 local announced = false
+local active = false
+local capturedGuild
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("GUILD_ROSTER_UPDATE")
 frame:RegisterEvent("PLAYER_LOGIN")
+frame:RegisterEvent("PLAYER_GUILD_UPDATE")
 
 local function say(message)
     DEFAULT_CHAT_FRAME:AddMessage("[GuildSync Forever] " .. message)
@@ -21,6 +24,15 @@ end
 local function text(value)
     if readable(value) and type(value) == "string" then
         return value
+    end
+end
+
+local function currentGuild()
+    if IsInGuild() then
+        local name = text(GetGuildInfo("player"))
+        if name and name ~= "" then
+            return name
+        end
     end
 end
 
@@ -62,12 +74,19 @@ local function export(ticket, source)
     if pending ~= ticket then
         return
     end
+    if currentGuild() ~= ticket.guildName then
+        pending = nil
+        return
+    end
     local ok, notes = pcall(collect, ticket.onlySelf)
     if not ok or #notes == 0 then
         return
     end
 
     pending = nil
+    if not ticket.onlySelf then
+        capturedGuild = ticket.guildName
+    end
     local exportTime = type(GetServerTime) == "function" and GetServerTime() or time()
     GuildSyncForeverDB.lastExport = {
         version = 2,
@@ -84,14 +103,11 @@ local function export(ticket, source)
 end
 
 local function requestExport(command)
-
-    if not IsInGuild() then
-        say("This character does not have a guild roster.")
-        return
-    end
-    local guildName = text(GetGuildInfo("player"))
-    if not guildName or guildName == "" then
-        say("The client did not expose the guild name.")
+    local guildName = currentGuild()
+    if not guildName then
+        if command ~= "automatic" then
+            say("The client did not expose the guild name or roster.")
+        end
         return
     end
 
@@ -123,19 +139,46 @@ local function requestExport(command)
     end)
 end
 
-local function requestAutomaticExport()
-    if not pending and IsInGuild() then
+local function requestAutomaticExport(onlyFirst)
+    local name = currentGuild()
+    if pending and pending.guildName ~= name then
+        pending = nil
+    end
+    if not pending and name and (not onlyFirst or capturedGuild ~= name) then
         requestExport("automatic")
     end
 end
 
+local function requestFirstExport()
+    requestAutomaticExport(true)
+end
+
 frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        requestAutomaticExport()
-        C_Timer.NewTicker(300, requestAutomaticExport)
+        GuildSyncForeverDB = type(GuildSyncForeverDB) == "table" and GuildSyncForeverDB or {}
+        active = true
+        requestFirstExport()
+        for _, delay in ipairs({2, 7, 21, 35, 60}) do
+            C_Timer.After(delay, requestFirstExport)
+        end
+        C_Timer.NewTicker(300, function() requestAutomaticExport(false) end)
+    elseif event == "PLAYER_GUILD_UPDATE" then
+        if active then
+            requestFirstExport()
+        end
     elseif pending then
         pending.sawEvent = true
         export(pending, "roster_update")
+    elseif active then
+        local name = currentGuild()
+        if name and capturedGuild ~= name then
+            local ticket = {guildName = name, automatic = true}
+            pending = ticket
+            export(ticket, "roster_update")
+            if pending == ticket then
+                pending = nil
+            end
+        end
     end
 end)
 

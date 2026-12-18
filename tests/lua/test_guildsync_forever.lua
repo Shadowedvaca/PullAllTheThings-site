@@ -14,7 +14,7 @@ local function client(options)
     DEFAULT_CHAT_FRAME = {AddMessage = function(_, message) table.insert(messages, message) end}
     CreateFrame = function()
         return {
-            RegisterEvent = function(_, name) assert(name == "GUILD_ROSTER_UPDATE" or name == "PLAYER_LOGIN") end,
+            RegisterEvent = function(_, name) assert(name == "GUILD_ROSTER_UPDATE" or name == "PLAYER_LOGIN" or name == "PLAYER_GUILD_UPDATE") end,
             SetScript = function(_, name, handler)
                 assert(name == "OnEvent")
                 event = handler
@@ -25,8 +25,8 @@ local function client(options)
         After = function(delay, handler) timers[delay] = handler end,
         NewTicker = function(delay, handler) timers[delay] = handler end
     }
-    IsInGuild = function() return true end
-    GetGuildInfo = function() return "Synthetic Forever Guild" end
+    IsInGuild = function() return options.inGuild ~= false end
+    GetGuildInfo = function() return options.guildReady ~= false and "Synthetic Forever Guild" or nil end
     GetNumGuildMembers = function() return #rows end
     GetGuildRosterInfo = function(index) return unpack(rows[index], 1, 17) end
     UnitGUID = function(unit) assert(unit == "player"); return ownKey end
@@ -51,6 +51,8 @@ local function client(options)
         requested = function() return requested end,
         command = SlashCmdList.GUILDSYNCFOREVER,
         login = function() event(nil, "PLAYER_LOGIN") end,
+        signal = function(name) event(nil, name) end,
+        ready = function() options.inGuild = true; options.guildReady = true end,
     }
 end
 
@@ -98,4 +100,24 @@ assert(automatic.requested() and automatic.timers[300])
 assert(GuildSyncForeverDB.lastExport.notes[1].publicNote == "automatic public note")
 assert(GuildSyncForeverDB.lastExport.rosterSource == "roster_update")
 
-print("4 Forever GuildSync Lua contracts passed")
+local delayed = client({inGuild = false, guildReady = false, event = true, rows = {row(ownKey, "delayed note")}})
+delayed.login()
+assert(not delayed.requested() and not GuildSyncForeverDB.lastExport)
+delayed.ready()
+delayed.timers[2]()
+assert(delayed.requested() and GuildSyncForeverDB.lastExport.notes[1].publicNote == "delayed note")
+
+local delayedEvent = client({inGuild = false, event = true, rows = {row(ownKey, "guild event note")}})
+delayedEvent.login()
+delayedEvent.ready()
+delayedEvent.signal("PLAYER_GUILD_UPDATE")
+assert(GuildSyncForeverDB.lastExport.notes[1].publicNote == "guild event note")
+
+local passive = client({inGuild = false, rows = {row(ownKey, "passive roster note")}})
+passive.login()
+passive.ready()
+passive.signal("GUILD_ROSTER_UPDATE")
+assert(not passive.requested() and GuildSyncForeverDB.lastExport.rosterSource == "roster_update")
+assert(GuildSyncForeverDB.lastExport.notes[1].publicNote == "passive roster note")
+
+print("7 Forever GuildSync Lua contracts passed")

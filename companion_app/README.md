@@ -170,7 +170,7 @@ or broken link occupies the folder name, Setup saves that entry in a
    for that environment. Those environments also require the protected site's
    username and password.
 3. Restart WoW after setup. The addon requests the roster automatically on login
-   and periodically during play. A normal logout, exit, or UI reload saves the
+   and retries while the guild roster becomes available, then captures periodically during play. A normal logout, exit, or UI reload saves the
    data for the sign-in companion to upload. The website must already have
    verified memberships for the exported characters.
 
