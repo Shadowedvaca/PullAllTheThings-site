@@ -1,6 +1,7 @@
 """The installed watcher retries a saved note until the database acknowledges it."""
 
 import json
+import ssl
 
 import httpx
 import pytest
@@ -28,6 +29,9 @@ def test_unacknowledged_export_is_retried_and_receipt_is_written(tmp_path, monke
         assert url == connection.api_url + "/guild-sync/addon-upload/v2"
         assert request["headers"]["X-API-Key"] == "synthetic-token"
         assert not request["follow_redirects"]
+        context = request["verify"]
+        assert isinstance(context, ssl.SSLContext)
+        assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
         assert not output.exists()
         payload = request["json"]
         calls.append(payload)

@@ -1,6 +1,7 @@
 """Build scoped Forever public-note requests and verify committed imports."""
 
 import re
+import ssl
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
@@ -92,5 +93,6 @@ def submit_notes(api_url: str, api_key: str, payload: dict, *, auth=None, paired
         headers={"X-API-Key": api_key, "Content-Type": "application/json"},
         auth=auth,
         follow_redirects=False,
+        verify=ssl.create_default_context(),
         timeout=15.0,
     )

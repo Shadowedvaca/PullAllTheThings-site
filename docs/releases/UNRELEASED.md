@@ -7,6 +7,7 @@
 ## Fixes/Changes
 
 - Match uploads to the configured guild and verified character identity.
+- Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Pair each Windows installation with a revocable website upload credential.
 - Provide an HTTPS upload gateway with request limits and a dedicated
   application disable switch.

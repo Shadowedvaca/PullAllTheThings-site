@@ -2,6 +2,7 @@
 
 import json
 import re
+import ssl
 from secrets import token_urlsafe
 
 import httpx
@@ -89,6 +90,7 @@ def pair(
             headers={"X-API-Key": key, "X-Pairing-Code": code.strip()},
             auth=auth,
             follow_redirects=False,
+            verify=ssl.create_default_context(),
             timeout=15,
         )
     except httpx.HTTPError as exc:

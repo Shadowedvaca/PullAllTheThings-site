@@ -174,6 +174,10 @@ or broken link occupies the folder name, Setup saves that entry in a
    data for the sign-in companion to upload. The website must already have
    verified memberships for the exported characters.
 
+The uploader validates HTTPS using the operating system's trusted certificate
+authorities and hostname checks. Windows certificate and security updates
+should be current before setup.
+
 Setup stores the installation credential in Windows Credential Manager under
 the Windows account that runs the companion. The same installer can be shared
 with other officers. Each installation gets its own code. Revoke a lost or

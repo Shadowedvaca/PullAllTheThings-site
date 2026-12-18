@@ -1,6 +1,7 @@
 """Pairing keeps secrets out of installer settings and retries the same device."""
 
 import httpx
+import ssl
 import pytest
 
 from companion_app import forever_pairing, watch_forever_notes
@@ -25,6 +26,9 @@ def test_pairing_reuses_the_key_after_a_lost_response_and_keeps_it_in_the_vault(
     vault = Vault()
 
     def post(url, **request):
+        context = request.pop("verify")
+        assert isinstance(context, ssl.SSLContext)
+        assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
         requests.append((url, request))
         if len(requests) == 1:
             raise httpx.ReadTimeout("synthetic failure")
