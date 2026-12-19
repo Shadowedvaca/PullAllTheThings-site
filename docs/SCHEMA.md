@@ -1,12 +1,55 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration 0188.**
+> **Canonical schema reference — current through migration forever_player_upload_keys.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
 ---
 
-## Schema Overview (current through migration 0188)
+## Scoped Forever public guild notes
+
+Migration `forever_notes_scope` adds four tables under `guild_identity`. The `forever_rank_scope_merge` revision joins that history to Retail revision `0189`:
+
+- `guild_scopes` identifies a guild by game, region, and ruleset. Its optional
+  upload-key digest is used by the private Forever diagnostic routes.
+- `scoped_characters` stores the game-specific character identity, including
+  the exact client character key within a game, region and ruleset.
+- `guild_memberships` connects guilds and characters. The notes importer
+  projects the latest public note and timestamps onto a verified, current
+  membership whose character scope matches the guild.
+- `guild_note_imports` records terminal outcomes by guild and payload digest.
+  Repeated uploads return the original completion. Older observations and
+  conflicting observations with the same timestamp preserve the stored note.
+
+The additive `forever_upload_devices` migration creates
+`forever_upload_installations` and links new paired receipts to the
+installation that first committed the import. Pairing and device secrets
+are stored as digests. Installation records track expiry, issuance, pairing,
+revocation, and bounded upload rates. Older receipts keep a null installation
+reference.
+
+The `forever_guild_note_observations` migration adds the guild-wide latest
+public-note table keyed by guild and exact client character ID. Every
+readable submitted note is retained, including those without a verified
+membership. Optional observed display names are presentation metadata.
+Existing committed membership notes are backfilled with their timestamps.
+A new receipt contract distinguishes captured updates from unlinked
+identities and lets a previously filtered payload be replayed once to
+recover its observations while retaining its original receipt.
+
+The additive `forever_player_upload_keys` revision adds the optional
+`assigned_player_id` foreign key to each installation and the
+`forever_upload_events` audit table. Events preserve the player-name snapshot,
+actor ID and optional import receipt. Existing installations remain active and
+unassigned; historical issuance, pairing, revocation and receipt events are
+backfilled. Deleting a player revokes their active installations and clears
+the owner reference while preserving the audit history.
+
+Retail character rows and links remain in their legacy tables. Forever
+public-note observation does not confer account ownership, rank authority,
+or access to officer notes.
+
+## Schema Overview (current through migration forever_player_upload_keys)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 

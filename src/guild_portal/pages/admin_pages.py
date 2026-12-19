@@ -4,14 +4,17 @@ import logging
 import re
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func as sa_func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from guild_portal.config import get_settings
 from guild_portal.deps import get_db, get_page_member
 from guild_portal.nav import get_min_rank_for_screen, load_nav_items
 from guild_portal.services import campaign_service, rank_audit, vote_service
@@ -20,6 +23,8 @@ from sv_common.db.models import (
     AuditIssue, DiscordUser, GuildRank, Player, PlayerActionLog,
     ScreenPermission, Specialization, User, WowCharacter, PlayerCharacter,
 )
+from sv_common.guild_sync import forever_installations, forever_notes
+from sv_common.guild_sync.api.routes import get_db_pool
 from sv_common.guild_sync.retail_ranks import privileged_website_rank_level
 from sv_common.identity import members as member_service
 
@@ -629,12 +634,99 @@ async def admin_players(
 
     ctx = await _base_ctx(request, player, db)
     ctx["guild_ranks"] = ranks
+    ctx["can_manage_guildsync"] = bool(player.guild_rank and player.guild_rank.level >= 5)
     return templates.TemplateResponse("admin/players.html", ctx)
 
 
 # ---------------------------------------------------------------------------
 # Player Manager JSON API — cookie-auth so browser fetch() works
 # ---------------------------------------------------------------------------
+
+
+async def _guildsync_admin(request: Request, db: AsyncSession):
+    player = await _require_admin(request, db)
+    if player is None or player.guild_rank is None or player.guild_rank.level < 5:
+        raise HTTPException(403, "Guild Leader access required.")
+    return player
+
+
+def _guildsync_response(data=None, *, error=None, status=200):
+    payload = {"ok": False, "error": error} if error else {"ok": True, "data": data}
+    return JSONResponse(jsonable_encoder(payload), status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/players/guildsync")
+async def admin_guildsync_data(
+    request: Request, player_id: int | None = None, scope_key: str | None = None,
+    db: AsyncSession = Depends(get_db), pool=Depends(get_db_pool),
+):
+    await _guildsync_admin(request, db)
+    scopes = await pool.fetch(
+        """
+        SELECT g.scope_key,g.guild_name,g.region,g.ruleset,r.received AS latest_received,
+               r.completed_at AS latest_completed
+        FROM guild_identity.guild_scopes g
+        LEFT JOIN LATERAL (
+            SELECT received,completed_at FROM guild_identity.guild_note_imports
+            WHERE guild_id=g.id ORDER BY completed_at DESC,id DESC LIMIT 1
+        ) r ON true
+        WHERE g.game='forever' ORDER BY g.guild_name,g.region,g.ruleset
+        """
+    )
+    return _guildsync_response({
+        "enabled": bool(get_settings().forever_upload_url),
+        "scopes": [dict(row) for row in scopes],
+        "installations": [dict(row) for row in await forever_installations.installations(pool)],
+        "activity": [dict(row) for row in await forever_installations.activity(
+            pool, player_id=player_id, scope_key=scope_key
+        )],
+        "observations": [dict(row) for row in await forever_notes.guild_observations(pool)],
+    })
+
+
+@router.post("/players/{player_id}/guildsync/issue")
+async def admin_guildsync_issue(
+    player_id: int, request: Request, scope_key: str = Form(max_length=100),
+    label: str = Form(max_length=80), db: AsyncSession = Depends(get_db),
+    pool=Depends(get_db_pool),
+):
+    actor = await _guildsync_admin(request, db)
+    if not get_settings().forever_upload_url:
+        return _guildsync_response(error="The upload endpoint is disabled.", status=409)
+    if not label.strip():
+        return _guildsync_response(error="Enter a device name.", status=400)
+    try:
+        code = await forever_installations.issue_pairing(
+            pool, scope_key, label.strip(), actor.id, assigned_player_id=player_id
+        )
+    except ValueError as exc:
+        return _guildsync_response(error=str(exc), status=400)
+    return _guildsync_response({"pairing_code": code})
+
+
+@router.post("/players/{player_id}/guildsync/assign")
+async def admin_guildsync_assign(
+    player_id: int, request: Request, installation_id: UUID = Form(...),
+    db: AsyncSession = Depends(get_db), pool=Depends(get_db_pool),
+):
+    actor = await _guildsync_admin(request, db)
+    try:
+        await forever_installations.assign_installation(pool, installation_id, player_id, actor.id)
+    except ValueError as exc:
+        return _guildsync_response(error=str(exc), status=409)
+    return _guildsync_response({"assigned": True})
+
+
+@router.post("/players/guildsync/{installation_id}/revoke")
+async def admin_guildsync_revoke(
+    request: Request, installation_id: UUID, db: AsyncSession = Depends(get_db),
+    pool=Depends(get_db_pool),
+):
+    actor = await _guildsync_admin(request, db)
+    revoked = await forever_installations.revoke_installation(pool, installation_id, actor_player_id=actor.id)
+    if not revoked:
+        return _guildsync_response(error="The key is already revoked or does not exist.", status=409)
+    return _guildsync_response({"revoked": True})
 
 
 @router.get("/players-data")
@@ -1911,6 +2003,11 @@ async def admin_data_quality(
         "recorded": recorded,
     })
     return templates.TemplateResponse("admin/data_quality.html", ctx)
+
+
+@router.get("/data-quality/forever-uploads", include_in_schema=False)
+async def legacy_forever_uploads():
+    return RedirectResponse("/admin/players#guildsync-activity", status_code=302)
 
 
 @router.get("/data-quality/rank-review", include_in_schema=False)

@@ -5,20 +5,23 @@ import ctypes
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
-from tempfile import NamedTemporaryFile
 import time
+from pathlib import Path
+from tempfile import NamedTemporaryFile, mkdtemp
+from threading import Thread
 
-from companion_app import watch_forever_roster
-
+from companion_app import forever_pairing, watch_forever_notes, watch_forever_roster
 
 APP = "Forever Roster Export"
 ADDON = "ForeverRosterExport"
+NOTES_ADDON = "GuildSyncForever"
 TASK = "PATT Forever Roster Export"
 ADDON_FILES = ("Config.lua", "ForeverRosterExport.lua", "ForeverRosterExport.toc")
+NOTES_ADDON_FILES = ("GuildSyncForever.lua", "GuildSyncForever.toc")
 DEFAULT_GUILD = "Pull All The Things"
 
 TASK_SCRIPT = r"""
@@ -101,13 +104,13 @@ def app_directory():
     return Path(os.environ["LOCALAPPDATA"]) / "PATT" / ADDON
 
 
-def addon_payload():
+def addon_payload(name=ADDON):
     base = (
         Path(sys._MEIPASS)
         if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parents[1]
     )
-    return base / "wow_addon" / ADDON
+    return base / "wow_addon" / name
 
 
 def forever_folder(path):
@@ -228,6 +231,52 @@ def replace_bytes(path, content):
             temporary.unlink(missing_ok=True)
 
 
+def restore_addon_backup(addon, backup, *, remove_new_folder=False):
+    try:
+        if remove_new_folder:
+            addon.rmdir()
+        backup.rename(addon)
+    except OSError as exc:
+        raise OSError(
+            f"Setup could not restore the previous addon entry. It is saved at {backup}."
+        ) from exc
+    backup.parent.rmdir()
+
+
+def prepare_addon_folder(addon):
+    """Preserve a file or broken link occupying the addon directory name."""
+    try:
+        addon.mkdir(parents=True, exist_ok=True)
+        return None
+    except FileExistsError as exc:
+        if not addon.parent.is_dir():
+            raise OSError(f"WoW AddOns must be a folder: {addon.parent}") from exc
+        if addon.is_dir():
+            return None
+        entry = addon.lstat()
+        is_reparse_point = (
+            getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
+        if stat.S_ISDIR(entry.st_mode) and not is_reparse_point:
+            raise OSError(
+                f"Setup could not open the existing addon folder: {addon}"
+            ) from exc
+
+    backup_folder = Path(mkdtemp(prefix=f"{addon.name}-backup-", dir=addon.parent))
+    backup = backup_folder / addon.name
+    try:
+        addon.rename(backup)
+    except OSError:
+        backup_folder.rmdir()
+        raise
+    try:
+        addon.mkdir()
+    except OSError:
+        restore_addon_backup(addon, backup)
+        raise
+    return backup
+
+
 def install(root, settings, executable, *, configure=task_action):
     existing_path = root / "settings.json"
     if existing_path.exists():
@@ -246,7 +295,9 @@ def install(root, settings, executable, *, configure=task_action):
     app = executable.read_bytes()
     app_hash = hashlib.sha256(app).hexdigest()
     installed = root / "bin" / f"ForeverRosterExport-{app_hash[:16]}.exe"
-    addon = Path(settings["game"]) / "Interface" / "AddOns" / ADDON
+    addons = Path(settings["game"]) / "Interface" / "AddOns"
+    addon = addons / ADDON
+    folders = [addon]
     files = {}
     hashes = {}
     for name in ADDON_FILES:
@@ -260,14 +311,42 @@ def install(root, settings, executable, *, configure=task_action):
         previous_config = old.get("addon_hashes", {}).get("Config.lua")
         if previous_config and (addon / "Config.lua").exists():
             hashes.setdefault("Config.lua", previous_config)
+    notes_hashes = old.get("notes_addon_hashes", {}) if existing_path.exists() else {}
+    profile = settings.get("upload_profile")
+    device = settings.get("upload_device")
+    if device or profile:
+        if device:
+            watch_forever_notes.load_device(device)
+        else:
+            watch_forever_notes.load_connection(
+                Path(profile), region=settings["region"]
+            )
+        notes_addon = addons / NOTES_ADDON
+        folders.append(notes_addon)
+        notes_hashes = {}
+        for name in NOTES_ADDON_FILES:
+            content = (addon_payload(NOTES_ADDON) / name).read_bytes()
+            files[notes_addon / name] = content
+            notes_hashes[name] = hashlib.sha256(content).hexdigest()
+
     if not installed.exists():
         files[installed] = app
     elif hashlib.sha256(installed.read_bytes()).hexdigest() != app_hash:
         raise OSError("The installed executable differs from the setup package.")
-    receipt = dict(settings, addon_hashes=hashes, executable=installed.name)
+    receipt = dict(
+        settings,
+        addon_hashes=hashes,
+        notes_addon_hashes=notes_hashes,
+        executable=installed.name,
+    )
     files[existing_path] = json.dumps(receipt, indent=2).encode("utf-8")
     changed = {}
+    backups = []
     try:
+        for folder in folders:
+            backup = prepare_addon_folder(folder)
+            if backup is not None:
+                backups.append((folder, backup))
         for path, content in files.items():
             before = path.read_bytes() if path.exists() else None
             if before != content:
@@ -280,6 +359,8 @@ def install(root, settings, executable, *, configure=task_action):
                 path.unlink(missing_ok=True)
             else:
                 replace_bytes(path, before)
+        for folder, backup in reversed(backups):
+            restore_addon_backup(folder, backup, remove_new_folder=True)
         raise
     return installed
 
@@ -290,16 +371,20 @@ def remove(root, *, configure=task_action):
         raise ValueError("This installer has no setup to remove.")
     saved = json.loads(config.read_text(encoding="utf-8"))
     game = forever_folder(saved["game"])
-    addon = game / "Interface" / "AddOns" / ADDON
+    addons = game / "Interface" / "AddOns"
     configure(root)
-    for name, digest in saved["addon_hashes"].items():
-        path = addon / name
-        if (
-            name in ADDON_FILES
-            and path.is_file()
-            and hashlib.sha256(path.read_bytes()).hexdigest() == digest
-        ):
-            path.unlink()
+    for addon, names, hashes in (
+        (ADDON, ADDON_FILES, saved["addon_hashes"]),
+        (NOTES_ADDON, NOTES_ADDON_FILES, saved.get("notes_addon_hashes", {})),
+    ):
+        for name, digest in hashes.items():
+            path = addons / addon / name
+            if (
+                name in names
+                and path.is_file()
+                and hashlib.sha256(path.read_bytes()).hexdigest() == digest
+            ):
+                path.unlink()
     bin_dir = root / "bin"
     if bin_dir.is_dir():
         for path in bin_dir.iterdir():
@@ -308,6 +393,10 @@ def remove(root, *, configure=task_action):
                 and path.resolve() != Path(sys.executable).resolve()
             ):
                 path.unlink()
+    if device := saved.get("upload_device"):
+        forever_pairing.delete_secret(
+            forever_pairing.device_target(device["url"], device["installation_id"])
+        )
     config.unlink()
 
 
@@ -323,7 +412,34 @@ def watch_installed(config):
                 account = candidates[0]
                 break
             time.sleep(2)
-    source = account / "SavedVariables" / f"{ADDON}.lua"
+    saved = account / "SavedVariables"
+    profile = settings.get("upload_profile")
+    device = settings.get("upload_device")
+    if device or profile:
+        try:
+            connection = (
+                watch_forever_notes.load_device(device)
+                if device
+                else watch_forever_notes.load_connection(
+                    Path(profile), region=settings["region"]
+                )
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            print(
+                "Website upload needs a valid connection. Run Setup to pair this installation.",
+                flush=True,
+            )
+        else:
+            Thread(
+                target=watch_forever_notes.watch,
+                args=(
+                    saved / f"{NOTES_ADDON}.lua",
+                    config.parent / "last-upload.json",
+                    connection,
+                ),
+                daemon=True,
+            ).start()
+    source = saved / f"{ADDON}.lua"
     output = config.parent / "forever-roster-latest.json"
     watch_forever_roster.main(
         [
@@ -357,6 +473,14 @@ def setup_window():
     guild = tk.StringVar(value=saved.get("guild", DEFAULT_GUILD))
     region = tk.StringVar(value=saved.get("region", "us"))
     ruleset = tk.StringVar(value=saved.get("ruleset", "normal"))
+    environment = tk.StringVar(value="Production")
+    pairing_code = tk.StringVar()
+    gateway_user = tk.StringVar()
+    gateway_password = tk.StringVar()
+    for name, host in forever_pairing.UPLOAD_HOSTS.items():
+        if saved.get("upload_device", {}).get("url", "").startswith(f"https://{host}/"):
+            environment.set(name)
+
     ttk.Label(panel, text=APP, font=("Segoe UI", 16, "bold")).grid(
         row=0, columnspan=3, sticky="w", pady=(0, 14)
     )
@@ -413,6 +537,39 @@ def setup_window():
         state="readonly",
     ).grid(row=5, column=1, sticky="ew")
 
+    label("Website environment", 6)
+    ttk.Combobox(
+        panel,
+        textvariable=environment,
+        values=tuple(forever_pairing.UPLOAD_HOSTS),
+        state="readonly",
+    ).grid(row=6, column=1, sticky="ew")
+    label("Pairing code", 7)
+    ttk.Entry(panel, textvariable=pairing_code, show="•").grid(
+        row=7, column=1, sticky="ew"
+    )
+    ttk.Label(panel, text="Add a code to connect to the website.").grid(
+        row=8, column=1, sticky="w"
+    )
+    gateway = ttk.Frame(panel)
+    gateway.grid(row=9, columnspan=3, sticky="ew", pady=(6, 0))
+    ttk.Label(gateway, text="Site username").grid(row=0, column=0, sticky="w")
+    ttk.Entry(gateway, textvariable=gateway_user).grid(row=0, column=1, sticky="ew")
+    ttk.Label(gateway, text="Site password").grid(row=1, column=0, sticky="w")
+    ttk.Entry(gateway, textvariable=gateway_password, show="•").grid(
+        row=1, column=1, sticky="ew"
+    )
+    gateway.columnconfigure(1, weight=1)
+
+    def show_gateway(*_args):
+        if environment.get() == "Production":
+            gateway.grid_remove()
+        else:
+            gateway.grid()
+
+    environment.trace_add("write", show_gateway)
+    show_gateway()
+
     def finish():
         try:
             if not getattr(sys, "frozen", False):
@@ -429,13 +586,37 @@ def setup_window():
             setup = settings_for(
                 folder, chosen, guild.get(), region.get(), ruleset.get()
             )
+            if pairing_code.get().strip():
+                auth = None
+                if environment.get() != "Production":
+                    if not gateway_user.get() or not gateway_password.get():
+                        raise ValueError(
+                            "Enter both sign-in fields for the protected website."
+                        )
+                    auth = (gateway_user.get(), gateway_password.get())
+                setup["upload_device"] = forever_pairing.pair(
+                    environment.get(),
+                    pairing_code.get(),
+                    guild=setup["guild"],
+                    region=setup["region"],
+                    auth=auth,
+                )
+            elif saved.get("upload_device"):
+                setup["upload_device"] = saved["upload_device"]
+            elif saved.get("upload_profile"):
+                setup["upload_profile"] = saved["upload_profile"]
             install(base, setup, Path(sys.executable))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             messagebox.showerror(APP, str(exc), parent=window)
             return
         messagebox.showinfo(
             APP,
-            "Setup is complete. Restart WoW once to load the addon. The companion will update the JSON when you log out normally.",
+            (
+                "Setup is complete. Restart WoW once to load the addons. "
+                "After a reload or logout, check last-upload.json for the website receipt."
+                if setup.get("upload_device") or setup.get("upload_profile")
+                else "Setup is complete. Restart WoW once to load the addon. The companion will update the JSON when you log out normally."
+            ),
             parent=window,
         )
         os.startfile(base)
@@ -459,7 +640,7 @@ def setup_window():
         window.destroy()
 
     buttons = ttk.Frame(panel)
-    buttons.grid(row=6, columnspan=3, sticky="e", pady=(14, 0))
+    buttons.grid(row=10, columnspan=3, sticky="e", pady=(14, 0))
     if receipt.exists():
         ttk.Button(buttons, text="Remove", command=uninstall).grid(
             row=0, column=0, padx=8

@@ -44,6 +44,26 @@ Place the `.bat` file in your startup folder.
 4. It parses the Lua data and uploads it to the guild API
 5. The server processes the data and updates the identity system
 
+## Forever public guild notes
+
+Use the [Windows installer](#windows-installer) to pair an officer's installation
+with the website. Paired Production installations use
+`https://uploads.pullallthethings.com/api/guild-sync/forever-upload`.
+Development and Test use the same path on their protected site hostnames.
+
+For a controlled diagnostic on protected Development or Test, the Python watcher
+also supports the legacy Forever profile. Set `GUILD_SYNC_PROFILE=forever`,
+point `WOW_SAVED_VARIABLES_PATH` at the Forever account's SavedVariables folder,
+and supply the scoped diagnostic credentials in `.env`. The legacy POST
+`/api/guild-sync/addon-upload/v2` and its scoped status GET are disabled in
+Production.
+
+For diagnosis, `/guildsyncforever self` captures one character, and
+`/guildsyncforever export` captures readable public notes across the roster.
+The addon requests the roster directly. Its export distinguishes a fresh
+roster event from the client cache. Reload or log out to flush the
+`GuildSyncForever.lua` SavedVariables file.
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -136,10 +156,50 @@ Restart WoW once after installation. The JSON appears under
 logout or game exit. Run Setup again to change the account or remove the Windows
 task and addon. Existing roster JSON and WoW saves are kept.
 
+Setup reuses an existing addon folder and preserves its configuration. If a file
+or broken link occupies the folder name, Setup saves that entry in a
+`ForeverRosterExport-backup-*` folder beside the addon before installing it.
+
+### Send public guild notes to the website
+
+1. In the portal, the Guild Leader opens **Admin → Player Manager**, expands
+   **Upload Key** on the intended player's card, selects the configured guild and
+   enters a device name. Choose **Generate Key** and share the pairing code
+   privately with that player.
+2. In Setup, choose **Production**, paste the code, and select **Install**
+   within 15 minutes. Use **Development** or **Test** only for a check approved
+   for that environment. Those environments also require the protected site's
+   username and password.
+3. Restart WoW after setup. The addon requests the roster automatically on login
+   and retries while the guild roster becomes available, then captures
+   periodically during play. A normal logout, exit, or UI reload saves the
+   data for the sign-in companion to upload. Every readable public note is
+   saved under the configured guild and the game character ID. New exports
+   also include readable roster display names. Existing clients can submit
+   notes without display names.
+
+The uploader validates HTTPS using the operating system's trusted certificate
+authorities and hostname checks. Windows certificate and security updates
+should be current before setup.
+
+Setup stores the installation credential in Windows Credential Manager under
+the Windows account that runs the companion. The same installer can be shared
+with other guild members. Each installation gets its own code. Revoke a lost or
+retired device from the owner's **Upload Key** panel in Player Manager. Existing
+active unassigned installations can be assigned to a player there.
+
+Open `last-upload.json` in the companion's output folder to see the website's
+completion time and counts for updated, unchanged, stale, and conflicting observations. Captured notes and upload activity are visible in **GuildSync Activity** below the three Player Manager columns. Verified character-to-site membership links are tracked independently. The
+receipt appears after the site's database transaction commits. If the website
+is unreachable or rate-limits a request, the watcher retries with increasing
+delays. The local JSON refresh continues. For persistent HTTP 401 responses,
+check the chosen environment and ask the Guild Leader to verify the
+installation's status before pairing again.
+
 ### Build and smoke-test on Windows
 
 ```powershell
-python -m pip install PyInstaller==6.22.3
+python -m pip install PyInstaller==6.22.3 -r companion_app/requirements.txt
 .\scripts\build-forever-roster-installer.ps1
 .\scripts\smoke-forever-roster-installer.ps1
 ```

@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: GuildSync Forever
+## Notes: Exports public guild notes for the GuildSync companion
+## Version: 1.0
+## SavedVariables: GuildSyncForeverDB
+
+GuildSyncForever.lua

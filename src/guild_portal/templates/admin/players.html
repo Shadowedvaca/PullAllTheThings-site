@@ -3,7 +3,7 @@
 {% block nav_players %}active{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="/static/css/players.css?v=1.0.0">
+<link rel="stylesheet" href="/static/css/players.css?v=2">
 {% endblock %}
 
 {% block content %}
@@ -154,10 +154,39 @@
     </div>
 
 </div>
+
+{% if can_manage_guildsync %}
+<section class="pm-pane pm-guildsync-activity" id="guildsync-activity" aria-labelledby="guildsync-heading">
+    <div class="pm-pane__header">
+        <h2 class="pm-pane__title" id="guildsync-heading">GuildSync Activity</h2>
+        <button class="btn btn-secondary btn-sm" id="guildsync-refresh" type="button">↻ Refresh</button>
+    </div>
+    <div class="pm-guildsync-content">
+        <div class="pm-guildsync-summary" id="guildsync-summary">Loading GuildSync activity…</div>
+        <div id="guildsync-unassigned"></div>
+        <div class="pm-guildsync-filters">
+            <label for="guildsync-player-filter">Player</label>
+            <select id="guildsync-player-filter" class="form-control">
+                <option value="">All players</option>
+                <option value="0">Unassigned</option>
+            </select>
+            <label for="guildsync-scope-filter">Guild</label>
+            <select id="guildsync-scope-filter" class="form-control">
+                <option value="">All guilds</option>
+            </select>
+        </div>
+        <div class="pm-guildsync-table" id="guildsync-log"></div>
+        <div id="guildsync-notes"></div>
+    </div>
+</section>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/players.js?v=1.0.0"></script>
+{% if can_manage_guildsync %}
+<script src="/static/js/player-guildsync.js?v=1"></script>
+{% endif %}
+<script src="/static/js/players.js?v=2"></script>
 <script>
 async function runDiscordSync() {
     const btn = document.getElementById('discord-sync-btn');

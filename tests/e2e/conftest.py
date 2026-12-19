@@ -56,6 +56,7 @@ class _E2EDatabase:
         self.player.discord_user = None
         self.user.player = self.player
         self.sessions = {}
+        self.upload_pool = None
 
     async def execute(self, statement):
         from sv_common.db.models import AuthSession, Player, User
@@ -125,7 +126,7 @@ def live_test_url(e2e_database: _E2EDatabase) -> str:
     )
 
     app = create_app()
-    app.state.guild_sync_pool = None
+    app.state.guild_sync_pool = e2e_database.upload_pool
 
     async def test_db():
         yield e2e_database

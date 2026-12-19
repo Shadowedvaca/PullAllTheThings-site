@@ -110,9 +110,9 @@ database. `scripts/rehearse_database_recovery.py`:
 4. compares Alembic identity, schema/table inventory, deterministic probe rows,
    and a stable SHA-256 fingerprint;
 5. runs `alembic current --check-heads`;
-6. downgrades exactly one representative revision, proves the head changed,
-   upgrades back to head, and proves the original fingerprint and migration
-   identity returned; and
+6. downgrades the current revision and verifies its immediate parent revisions
+   are active, including both parents when downgrading a merge, then upgrades
+   back to head and verifies the original fingerprint and migration identity; and
 7. drops the isolated restore database and probe.
 
 CI separately starts the production image against a fresh ephemeral PostgreSQL

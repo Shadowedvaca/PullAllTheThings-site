@@ -78,6 +78,20 @@ cookie contract, authenticated identity, logout revocation, and protected-route
 denial after logout. Browser tests do not use live Discord, Blizzard, production
 identities, or production data.
 
+## GuildSync addon contract
+
+Run `luac5.1 -p wow_addon/GuildSyncForever/GuildSyncForever.lua` and
+`lua5.1 tests/lua/test_guildsync_forever.lua` for Forever addon changes.
+The fixture distinguishes an actual roster event, a readable client cache,
+and unavailable fields. The first in-client run still verifies Forever
+behavior with a fresh login and the guild window closed.
+
+The public upload profile exercises the exact Nginx route and validates
+pairing, revocation, cross-guild denial, request bounds, idempotent receipts,
+and committed guild-wide observations in isolated PostgreSQL, including a complete roster upload by either independent device and replay recovery of a previously filtered receipt. The operator walkthrough uses
+a paired Windows installation from outside the private network and matches
+a completed receipt to the intended membership.
+
 ## Provider boundaries
 
 Discord, Blizzard, Raider.IO, Warcraft Logs, Wowhead, Archon, Icy Veins, Method,
