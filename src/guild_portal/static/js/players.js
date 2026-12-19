@@ -76,6 +76,7 @@ async function loadData() {
         allChars     = data.data.characters    || [];
         buildRankFilter();
         render();
+        window.playerGuildSync?.refresh();
     } catch (e) {
         showStatus('Network error loading data', 'error');
     }
@@ -318,6 +319,7 @@ function renderPlayers() {
             <div class="pm-player-meta">
                 ${discordLabel}
                 <span class="pm-char-count">${charCount} char${charCount !== 1 ? 's' : ''}</span>
+                ${window.playerGuildSync?.button(p) || ''}
             </div>
             <div class="pm-role-selector-row">
                 <label class="pm-role-selector-label" title="Override roster role (ignores in-game spec)">Roster role:</label>
@@ -334,6 +336,7 @@ function renderPlayers() {
             </div>
             ${renderAliasRow(p)}
             ${regPanelHtml}
+            ${window.playerGuildSync?.panel(p) || ''}
         </div>`;
     }).join('') + unzoneHtml;
 }
@@ -436,7 +439,7 @@ function toggleRegPanel(event, playerId) {
     if (!panel) return;
     const isOpen = panel.style.display !== 'none';
     // Close all open panels
-    document.querySelectorAll('.pm-reg-panel').forEach(p => p.style.display = 'none');
+    document.querySelectorAll('[id^="pm-reg-panel-"]').forEach(p => p.style.display = 'none');
     document.querySelectorAll('.pm-reg-btn').forEach(b => b.textContent = 'Reg ▾');
     if (!isOpen) {
         panel.style.display = '';

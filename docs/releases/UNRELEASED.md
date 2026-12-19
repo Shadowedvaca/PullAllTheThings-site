@@ -10,6 +10,9 @@
 - Retry the automatic Forever notes capture when guild information arrives after login.
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Pair each Windows installation with a revocable website upload credential.
+- Manage upload keys for any player directly in Player Manager with a GuildSync
+  activity summary, history, and captured notes below the three columns. Retire
+  the standalone Data Quality uploads page and preserve existing paired keys.
 - Provide an HTTPS upload gateway with request limits and a dedicated
   application disable switch.
 - Preserve files that occupy the Windows addon's installation path when repairing setup.
@@ -18,11 +21,14 @@
 
 - Check database upgrades from the existing Retail and Forever notes revisions.
 - Verify a completed import receipt and the stored note from a saved client export.
+- Verify Guild Leader authorization, player assignment, revocation, historical
+  compatibility, and the Player Manager browser journey.
 
 ## Deployment/Migrations
 
 - Join both database histories, then add upload installations and their
-  receipt attribution and durable guild-wide note observations.
+  receipt attribution, durable guild-wide note observations, player assignment,
+  and installation audit events.
 - Configure the dedicated Nginx endpoint and its HTTPS hostname before
   enabling uploads. See the deployment runbook.
 

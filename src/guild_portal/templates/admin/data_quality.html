@@ -523,9 +523,7 @@
         </p>
     </div>
     <div class="dq-header-actions">
-    {% if current_member.guild_rank and current_member.guild_rank.level >= 5 %}
-    <a class="btn btn-secondary" href="/admin/data-quality/forever-uploads">Forever Uploads</a>
-    {% endif %}
+
         {% if pool_available %}
         <button class="btn btn-secondary btn-sm" onclick="runScanAll(this)">
             Run Full Scan

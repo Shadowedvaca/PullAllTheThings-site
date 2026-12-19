@@ -162,9 +162,10 @@ or broken link occupies the folder name, Setup saves that entry in a
 
 ### Send public guild notes to the website
 
-1. In the portal, the Guild Leader opens **Admin → Data Quality → Forever
-   Uploads**, selects the configured guild, and issues a pairing code for that
-   desktop. The officer receives the code privately.
+1. In the portal, the Guild Leader opens **Admin → Player Manager**, expands
+   **Upload Key** on the intended player's card, selects the configured guild and
+   enters a device name. Choose **Generate Key** and share the pairing code
+   privately with that player.
 2. In Setup, choose **Production**, paste the code, and select **Install**
    within 15 minutes. Use **Development** or **Test** only for a check approved
    for that environment. Those environments also require the protected site's
@@ -183,11 +184,12 @@ should be current before setup.
 
 Setup stores the installation credential in Windows Credential Manager under
 the Windows account that runs the companion. The same installer can be shared
-with other officers. Each installation gets its own code. Revoke a lost or
-retired device from **Forever Uploads**.
+with other guild members. Each installation gets its own code. Revoke a lost or
+retired device from the owner's **Upload Key** panel in Player Manager. Existing
+active unassigned installations can be assigned to a player there.
 
 Open `last-upload.json` in the companion's output folder to see the website's
-completion time and counts for updated, unchanged, stale, and conflicting observations. Captured notes are visible in Forever Uploads. Verified character-to-site membership links are tracked independently. The
+completion time and counts for updated, unchanged, stale, and conflicting observations. Captured notes and upload activity are visible in **GuildSync Activity** below the three Player Manager columns. Verified character-to-site membership links are tracked independently. The
 receipt appears after the site's database transaction commits. If the website
 is unreachable or rate-limits a request, the watcher retries with increasing
 delays. The local JSON refresh continues. For persistent HTTP 401 responses,

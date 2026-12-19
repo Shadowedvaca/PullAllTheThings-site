@@ -1,6 +1,6 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration forever_guild_note_observations.**
+> **Canonical schema reference — current through migration forever_player_upload_keys.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
@@ -37,11 +37,19 @@ A new receipt contract distinguishes captured updates from unlinked
 identities and lets a previously filtered payload be replayed once to
 recover its observations while retaining its original receipt.
 
+The additive `forever_player_upload_keys` revision adds the optional
+`assigned_player_id` foreign key to each installation and the
+`forever_upload_events` audit table. Events preserve the player-name snapshot,
+actor ID and optional import receipt. Existing installations remain active and
+unassigned; historical issuance, pairing, revocation and receipt events are
+backfilled. Deleting a player revokes their active installations and clears
+the owner reference while preserving the audit history.
+
 Retail character rows and links remain in their legacy tables. Forever
 public-note observation does not confer account ownership, rank authority,
 or access to officer notes.
 
-## Schema Overview (current through migration forever_guild_note_observations)
+## Schema Overview (current through migration forever_player_upload_keys)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 

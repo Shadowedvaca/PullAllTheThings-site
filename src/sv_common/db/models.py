@@ -962,12 +962,16 @@ class ForeverUploadInstallation(Base):
     __tablename__ = "forever_upload_installations"
     __table_args__ = (
         Index("ix_forever_upload_installations_guild_id", "guild_id"),
+        Index("ix_forever_upload_installations_player", "assigned_player_id"),
         {"schema": "guild_identity"},
     )
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     guild_id: Mapped[int] = mapped_column(ForeignKey("guild_identity.guild_scopes.id"))
     label: Mapped[str] = mapped_column(String(80))
+    assigned_player_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("guild_identity.players.id", ondelete="SET NULL")
+    )
     created_by: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     pairing_digest: Mapped[Optional[str]] = mapped_column(String(64))
@@ -978,6 +982,28 @@ class ForeverUploadInstallation(Base):
     last_upload_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     window_started_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     window_uploads: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+class ForeverUploadEvent(Base):
+    """Audit history for a paired GuildSync installation."""
+
+    __tablename__ = "forever_upload_events"
+    __table_args__ = (
+        Index("ix_forever_upload_events_recent", "occurred_at", "id"),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    installation_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("guild_identity.forever_upload_installations.id")
+    )
+    event_type: Mapped[str] = mapped_column(String(20))
+    occurred_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+    player_id: Mapped[Optional[int]] = mapped_column(Integer)
+    player_name: Mapped[Optional[str]] = mapped_column(String(255))
+    actor_player_id: Mapped[Optional[int]] = mapped_column(Integer)
+    receipt_id: Mapped[Optional[int]] = mapped_column(ForeignKey("guild_identity.guild_note_imports.id"))
+    detail: Mapped[Optional[str]] = mapped_column(String(80))
 
 
 class GuildNoteObservation(Base):

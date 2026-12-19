@@ -645,3 +645,93 @@ async def test_legacy_client_can_refresh_note_without_erasing_observed_display_n
            WHERE character_key='Player-999-UNKNOWN'"""
     )
     assert dict(row) == {"display_name": "Observed-Realm", "public_note": "Updated"}
+
+
+async def test_player_key_assignment_and_upload_activity(public_site, guild_db):
+    from uuid import UUID
+
+    from sv_common.guild_sync.forever_installations import (
+        activity,
+        assign_installation,
+        installations,
+        issue_pairing,
+        revoke_installation,
+    )
+
+    actor = await guild_db.fetchval(
+        "INSERT INTO guild_identity.players(display_name) VALUES ('Fixture GL') RETURNING id"
+    )
+    member = await guild_db.fetchval(
+        "INSERT INTO guild_identity.players(display_name) VALUES ('Fixture Member') RETURNING id"
+    )
+    other = await guild_db.fetchval(
+        "INSERT INTO guild_identity.players(display_name) VALUES ('Other Member') RETURNING id"
+    )
+    code = await issue_pairing(
+        guild_db, "fixture-pve", "Member PC", actor, assigned_player_id=member
+    )
+    legacy_code = await issue_pairing(guild_db, "fixture-pve", "Legacy PC", actor)
+    member_id = UUID(hex=code.split(".")[0])
+    legacy_id = UUID(hex=legacy_code.split(".")[0])
+    assert {
+        row["id"]: row["assigned_player_id"] for row in await installations(guild_db)
+    } == {
+        member_id: member,
+        legacy_id: None,
+    }
+    await assign_installation(guild_db, legacy_id, other, actor)
+    with pytest.raises(ValueError):
+        await assign_installation(guild_db, legacy_id, member, actor)
+    with pytest.raises(ValueError):
+        await issue_pairing(
+            guild_db, "fixture-pve", "Unknown", actor, assigned_player_id=-1
+        )
+
+    client, path = public_site
+    member_headers = {"X-API-Key": f"{member_id.hex}.{'a' * 43}"}
+    other_headers = {"X-API-Key": f"{legacy_id.hex}.{'b' * 43}"}
+    for headers, pairing in ((member_headers, code), (other_headers, legacy_code)):
+        response = await client.post(
+            path,
+            json={"action": "pair"},
+            headers={**headers, "X-Pairing-Code": pairing},
+        )
+        assert response.status_code == 200
+    pve = request_body((CHARACTER, "Shared guild-public note"))
+    first = (await client.post(path, json=pve, headers=member_headers)).json()["data"]
+    replay = (await client.post(path, json=pve, headers=other_headers)).json()["data"]
+    assert replay["id"] == first["id"] and replay["replay"]
+    pvp = request_body(
+        (CHARACTER, "Wrong guild"), scope_key="fixture-pvp", ruleset="pvp"
+    )
+    assert (await client.post(path, json=pvp, headers=other_headers)).status_code == 401
+    assert await revoke_installation(guild_db, member_id, actor_player_id=actor)
+    assert not await revoke_installation(guild_db, member_id, actor_player_id=actor)
+    assert (
+        await client.post(path, json=pve, headers=member_headers)
+    ).status_code == 401
+
+    member_events = await activity(guild_db, player_id=member, scope_key="fixture-pve")
+    assert [e["event_type"] for e in member_events] == [
+        "revoked",
+        "upload",
+        "paired",
+        "issued",
+    ]
+    assert all(e["player_name"] == "Fixture Member" for e in member_events)
+    assert member_events[0]["actor_name"] == "Fixture GL"
+    assert member_events[1]["receipt_id"] == first["id"]
+    other_events = await activity(guild_db, player_id=other)
+    assert [e["event_type"] for e in other_events] == [
+        "failed",
+        "upload",
+        "paired",
+        "assigned",
+    ]
+    assert other_events[0]["detail"] == "HTTP 401"
+    assert other_events[1]["detail"] == "replay"
+    assert other_events[1]["receipt_id"] == first["id"]
+    assert [e["event_type"] for e in await activity(guild_db, player_id=0)] == [
+        "issued"
+    ]
+    assert await activity(guild_db, scope_key="fixture-pvp") == []

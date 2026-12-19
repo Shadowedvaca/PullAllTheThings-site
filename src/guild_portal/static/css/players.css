@@ -766,7 +766,8 @@
 
 /* ── Reg panel ─────────────────────────────────────────────────────────── */
 
-.pm-reg-btn {
+.pm-reg-btn,
+.pm-guildsync-toggle {
     cursor: pointer;
     border: none;
     font-size: 0.7rem;
@@ -966,3 +967,63 @@
     gap: 0.5rem;
     margin-top: 1rem;
 }
+
+/* GuildSync controls reuse the Player Manager badge, Reg panel and pane styles. */
+.pm-guildsync-toggle { margin-left: auto; }
+.pm-guildsync-muted {
+    background: var(--color-bg-panel);
+    color: var(--color-text-muted);
+}
+.pm-guildsync-state { color: var(--color-text-muted); font-size: 0.75rem; }
+.pm-guildsync-device { padding: 0.4rem 0; min-width: 0; }
+.pm-guildsync-device + .pm-guildsync-device { border-top: 1px solid var(--color-border); }
+.pm-guildsync-device-heading, .pm-guildsync-form-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+.pm-guildsync-device-heading .btn { margin-left: auto; }
+.pm-guildsync-form, .pm-guildsync-code {
+    display: grid;
+    gap: 0.35rem;
+    padding-top: 0.6rem;
+    margin-top: 0.5rem;
+    border-top: 1px solid var(--color-border);
+}
+.pm-guildsync-form label, .pm-guildsync-code label { color: var(--color-text-muted); font-size: 0.78rem; }
+.pm-guildsync-form .form-control, .pm-guildsync-code .form-control, .pm-guildsync-filters .form-control {
+    font-size: 0.85rem;
+    min-width: 0;
+    width: 100%;
+}
+.pm-guildsync-form .btn { justify-self: start; }
+.pm-guildsync-activity { margin-top: 1rem; }
+.pm-guildsync-activity .pm-pane__header .btn { margin-left: auto; }
+.pm-guildsync-activity h2 { margin: 0; }
+.pm-guildsync-content { padding: 0.75rem 1rem; }
+.pm-guildsync-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--color-border);
+}
+.pm-guildsync-summary > div { display: flex; flex-direction: column; }
+.pm-guildsync-summary strong { color: var(--color-text); font-size: 1rem; }
+.pm-guildsync-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.75rem 0;
+    color: var(--color-text-muted);
+    font-size: 0.85rem;
+}
+.pm-guildsync-filters .form-control { width: auto; max-width: 100%; }
+.pm-guildsync-table { overflow-x: auto; }
+.pm-guildsync-table .table { font-size: 0.85rem; }
+.pm-guildsync-table .table th, .pm-guildsync-table .table td { padding: 0.5rem 0.75rem; }
+.pm-guildsync-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pm-guildsync-error { color: var(--color-danger); }
+.pm-guildsync-unassigned { padding: 0.5rem 0.75rem; }

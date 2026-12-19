@@ -17,7 +17,10 @@ from pydantic import (
     model_validator,
 )
 
-from sv_common.guild_sync.forever_installations import authorize_installation
+from sv_common.guild_sync.forever_installations import (
+    authorize_installation,
+    record_event,
+)
 
 ScopeKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")]
 SourceKey = Annotated[str, StringConstraints(pattern=r"^Player-[A-Za-z0-9-]{1,73}$")]
@@ -133,6 +136,14 @@ async def apply_forever_notes(
             digest,
         )
         if existing:
+            if installation_id is not None:
+                await record_event(
+                    conn,
+                    installation_id,
+                    "upload",
+                    receipt_id=existing["id"],
+                    detail="replay",
+                )
             return dict(existing, replay=True)
 
         notes_by_key = {note.character_key: note for note in export.notes}
@@ -247,6 +258,14 @@ async def apply_forever_notes(
             installation_id,
             len(export.notes) - len(memberships),
         )
+        if installation_id is not None:
+            await record_event(
+                conn,
+                installation_id,
+                "upload",
+                receipt_id=result["id"],
+                detail="completed",
+            )
         return dict(result, replay=False)
 
 

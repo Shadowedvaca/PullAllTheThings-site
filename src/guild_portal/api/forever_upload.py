@@ -14,6 +14,7 @@ from sv_common.guild_sync.forever_installations import (
     UploadRateExceeded,
     credential_parts,
     pair_installation,
+    record_failed_upload,
 )
 from sv_common.guild_sync.forever_notes import ForeverNoteExport, apply_forever_notes
 
@@ -57,14 +58,17 @@ async def forever_upload(
             return {"ok": True, "data": scope}
         result = await apply_forever_notes(pool, payload, x_api_key, installed=True)
     except PermissionError as exc:
+        await record_failed_upload(pool, x_api_key, status=401)
         raise HTTPException(
             401, "Invalid installation credential or pairing code"
         ) from exc
     except UploadRateExceeded as exc:
+        await record_failed_upload(pool, x_api_key, status=429)
         raise HTTPException(
             429, "Upload rate exceeded", headers={"Retry-After": "60"}
         ) from exc
     except ValueError as exc:
+        await record_failed_upload(pool, x_api_key, status=409)
         raise HTTPException(409, str(exc)) from exc
     installation_id, _ = credential_parts(x_api_key)
     logger.info(

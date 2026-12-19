@@ -1,61 +1,131 @@
-"""Browser coverage for the Guild Leader's pairing and revocation controls."""
+"""Browser coverage for Player Manager's GuildSync key lifecycle."""
+
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from playwright.sync_api import expect
 import pytest
 
 from guild_portal.config import get_settings
 from sv_common.db.models import GuildRank
+from sv_common.guild_sync import forever_installations, forever_notes
+
+
+SCOPE = {
+    "scope_key": "fixture",
+    "guild_name": "Fixture Guild",
+    "region": "us",
+    "ruleset": "pve",
+}
+LEGACY_ID = UUID(int=1)
+NEW_ID = UUID(int=2)
+PLAYERS = [
+    {
+        "id": 2,
+        "display_name": "Fixture Member",
+        "rank_name": "Member",
+        "rank_level": 1,
+        "registered": True,
+        "timezone": "America/Chicago",
+    }
+]
 
 
 class UploadPool:
     def __init__(self):
-        self.installation = None
+        self.devices = [self.device(LEGACY_ID, "Legacy PC", None, paired=True)]
+        self.events = []
+
+    @staticmethod
+    def device(identifier, label, owner, *, paired=False):
+        now = datetime.now(timezone.utc)
+        return {
+            **SCOPE,
+            "id": identifier,
+            "label": label,
+            "assigned_player_id": owner,
+            "paired_at": now if paired else None,
+            "revoked_at": None,
+            "last_upload_at": now if paired else None,
+            "pairing_expires_at": now + timedelta(minutes=15),
+            "pairing_expired": False,
+        }
 
     async def fetch(self, sql):
-        if "FROM guild_identity.guild_note_observations" in sql:
-            from datetime import datetime, timezone
-
-            return [
-                {
-                    "scope_key": "fixture",
-                    "character_key": "Player-123-ABC",
-                    "display_name": "Fixture-Realm",
-                    "public_note": "Captured public note",
-                    "exported_at": datetime.now(timezone.utc),
-                }
-            ]
-        if "JOIN guild_identity.guild_scopes" in sql:
-            return [self.installation] if self.installation else []
+        assert "guild_identity.guild_scopes" in sql
         return [
             {
-                "scope_key": "fixture",
-                "guild_name": "Fixture Guild",
-                "region": "us",
-                "ruleset": "pve",
+                **SCOPE,
+                "latest_received": 1,
+                "latest_completed": datetime.now(timezone.utc),
             }
         ]
 
-    async def fetchval(self, sql, installation_id, label, player_id, digest, scope_key):
-        assert scope_key == "fixture" and player_id == 1 and len(digest) == 64
-        self.installation = {
-            "id": installation_id,
-            "scope_key": scope_key,
-            "label": label,
-            "paired_at": None,
-            "revoked_at": None,
-            "last_upload_at": None,
-            "pairing_expired": False,
-        }
-        return installation_id
-
-    async def execute(self, sql, installation_id):
-        assert installation_id == self.installation["id"]
-        self.installation["revoked_at"] = True
+    def event(self, device, kind):
+        self.events.insert(
+            0,
+            {
+                **SCOPE,
+                "label": device["label"],
+                "event_type": kind,
+                "player_id": device["assigned_player_id"],
+                "player_name": "Fixture Member",
+                "occurred_at": datetime.now(timezone.utc),
+            },
+        )
 
 
 @pytest.fixture
 def configured_uploads(e2e_database, monkeypatch):
-    e2e_database.upload_pool = UploadPool()
+    pool = UploadPool()
+    e2e_database.upload_pool = pool
+
+    async def installations(_pool):
+        return pool.devices
+
+    async def activity(_pool, *, player_id=None, scope_key=None):
+        return [
+            row
+            for row in pool.events
+            if (player_id is None or row["player_id"] == player_id)
+            and (scope_key is None or row["scope_key"] == scope_key)
+        ]
+
+    async def issue(_pool, scope_key, label, actor, *, assigned_player_id):
+        assert (scope_key, actor, assigned_player_id) == ("fixture", 1, 2)
+        device = pool.device(NEW_ID, label, assigned_player_id)
+        pool.devices.append(device)
+        pool.event(device, "issued")
+        return f"{NEW_ID.hex}.{'a' * 32}"
+
+    async def assign(_pool, identifier, owner, actor):
+        assert (identifier, owner, actor) == (LEGACY_ID, 2, 1)
+        pool.devices[0]["assigned_player_id"] = owner
+        pool.event(pool.devices[0], "assigned")
+
+    async def revoke(_pool, identifier, *, actor_player_id):
+        assert (identifier, actor_player_id) == (NEW_ID, 1)
+        pool.devices[1]["revoked_at"] = datetime.now(timezone.utc)
+        pool.event(pool.devices[1], "revoked")
+        return True
+
+    async def observations(_pool):
+        return [
+            {
+                "scope_key": "fixture",
+                "character_key": "Player-123-ABC",
+                "display_name": "Fixture-Realm",
+                "public_note": "Captured public note",
+                "exported_at": datetime.now(timezone.utc),
+            }
+        ]
+
+    monkeypatch.setattr(forever_installations, "installations", installations)
+    monkeypatch.setattr(forever_installations, "activity", activity)
+    monkeypatch.setattr(forever_installations, "issue_pairing", issue)
+    monkeypatch.setattr(forever_installations, "assign_installation", assign)
+    monkeypatch.setattr(forever_installations, "revoke_installation", revoke)
+    monkeypatch.setattr(forever_notes, "guild_observations", observations)
     monkeypatch.setattr(
         get_settings(),
         "forever_upload_url",
@@ -64,10 +134,10 @@ def configured_uploads(e2e_database, monkeypatch):
     return e2e_database
 
 
-def test_only_guild_leader_can_issue_and_revoke_devices(
+def test_guild_leader_manages_any_players_keys_in_player_manager(
     page, configured_uploads, live_test_url
 ):
-    url = f"{live_test_url}/admin/data-quality/forever-uploads"
+    data_url = f"{live_test_url}/admin/players/guildsync"
 
     def sign_in():
         page.goto(f"{live_test_url}/login?next=/api/v1/auth/me")
@@ -75,22 +145,67 @@ def test_only_guild_leader_can_issue_and_revoke_devices(
         page.locator("#password").fill("synthetic-password")
         page.get_by_role("button", name="Sign In").click()
 
-    sign_in()
-    assert page.goto(url).status == 403
-    configured_uploads.player.guild_rank = GuildRank(id=4, name="Officer", level=4)
-    sign_in()
-    assert page.goto(url).status == 403
+    for rank in (
+        GuildRank(id=1, name="Member", level=1),
+        GuildRank(id=4, name="Officer", level=4),
+    ):
+        configured_uploads.player.guild_rank = rank
+        sign_in()
+        assert page.goto(data_url).status == 403
+        assert (
+            page.request.post(
+                f"{live_test_url}/admin/players/2/guildsync/issue",
+                form={"scope_key": "fixture", "label": "PC"},
+            ).status
+            == 403
+        )
     configured_uploads.player.guild_rank = GuildRank(id=5, name="Guild Leader", level=5)
     sign_in()
-    assert page.goto(url).status == 200
-    page.get_by_text("1 captured notes").click()
-    expect(page.get_by_text("Fixture-Realm")).to_be_visible()
-    expect(page.get_by_text("Captured public note")).to_be_visible()
-    page.get_by_label("Installation name").fill("Fixture Officer PC")
-    page.get_by_role("button", name="Issue pairing code").click()
-    code = page.get_by_role("textbox", name="Pairing code").input_value()
-    assert len(code.split(".")) == 2
-    expect(page.get_by_text("Awaiting pairing")).to_be_visible()
-    page.get_by_role("button", name="Revoke Fixture Officer PC").click()
-    expect(page.get_by_text("Revoked", exact=True)).to_be_visible()
-    expect(page.get_by_role("textbox", name="Pairing code")).to_have_count(0)
+    page.route(
+        "**/admin/players-data",
+        lambda route: route.fulfill(
+            json={
+                "ok": True,
+                "data": {"discord_users": [], "players": PLAYERS, "characters": []},
+            }
+        ),
+    )
+    assert (
+        page.goto(f"{live_test_url}/admin/data-quality/forever-uploads").status == 200
+    )
+    expect(page).to_have_url(f"{live_test_url}/admin/players#guildsync-activity")
+    card = page.locator('.pm-player-card[data-member-id="2"]')
+    toggle = card.get_by_role("button", name="Upload Key")
+    expect(toggle).to_be_visible()
+    style = "(el) => ['fontSize','fontFamily','paddingTop','paddingBottom','borderRadius'].map(k=>getComputedStyle(el)[k])"
+    assert toggle.evaluate(style) == card.locator(".pm-reg-btn").evaluate(style)
+    expect(page.get_by_text("Unassigned keys (1)")).to_be_visible()
+    assert page.locator(".pm-three-col + #guildsync-activity").count() == 1
+
+    toggle.click()
+    expect(card.get_by_text("No upload keys assigned.")).to_be_visible()
+    expect(card.get_by_label("Assign existing key")).to_be_visible()
+    card.get_by_label("Assign existing key").select_option(str(LEGACY_ID))
+    card.get_by_role("button", name="Assign Key").click()
+    expect(card.get_by_text("Legacy PC", exact=True)).to_be_visible()
+
+    card.get_by_label("Device name").fill("Fixture Member PC")
+    card.get_by_role("button", name="Generate Key").click()
+    expect(card.get_by_label("Pairing code")).to_have_value(f"{NEW_ID.hex}.{'a' * 32}")
+    expect(card.get_by_role("button", name="Copy code")).to_be_visible()
+    page.on("dialog", lambda dialog: dialog.accept())
+    card.get_by_role("button", name="Revoke Fixture Member PC").click()
+    expect(card.get_by_text("Revoked", exact=True)).to_be_visible()
+    expect(card.get_by_label("Pairing code")).to_have_count(0)
+
+    section = page.locator("#guildsync-activity")
+    expect(section.get_by_text("Key generated")).to_be_visible()
+    expect(section.get_by_text("Key assigned")).to_be_visible()
+    expect(section.get_by_text("Revoked", exact=True)).to_be_visible()
+    section.locator("#guildsync-player-filter").select_option("0")
+    expect(section.get_by_text("No activity for these filters.")).to_be_visible()
+    section.locator("#guildsync-player-filter").select_option("2")
+    expect(section.get_by_text("Key assigned")).to_be_visible()
+    section.get_by_text("1 captured notes").click()
+    expect(section.get_by_text("Fixture-Realm")).to_be_visible()
+    expect(section.get_by_text("Captured public note")).to_be_visible()

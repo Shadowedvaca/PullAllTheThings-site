@@ -182,19 +182,28 @@ Invite codes expire in 7 days. If it expires, click ✉ again.
 
 ## Pairing and verifying Forever uploads
 
-The Guild Leader opens **Admin → Data Quality → Forever Uploads**, selects the
-configured guild, and issues a code for one installation. Share the code
-privately. It expires after 15 minutes and can pair only one installation.
+The Guild Leader opens **Admin → Player Manager**, finds the intended player
+(any guild rank), and expands **Upload Key** on that player's card. Select the
+configured guild, enter a device name, and choose **Generate Key**. Share the
+code privately. It expires after 15 minutes and can pair only one installation.
 The same installation can retry a pairing whose response was lost during
-that window. Revoke a pending or paired device from this page. A reinstall
-under the same Windows account can reuse the stored credential.
+that window. Revoke a pending or paired device from the player card. A reinstall under
+the same Windows account can reuse the stored credential. Existing paired
+devices remain usable after upgrade; select **Assign existing key** on the
+intended player's card to associate one with that player. The association
+identifies the uploader and the key continues to authorize the entire configured
+guild. Deleting a player revokes their active keys.
 
 Before a guild's first upload, the approved guild setup must already identify
 the Forever game, region, and ruleset. Each paired installation uploads the
 guild's readable public notes. The importer persists every submitted note
 by guild and exact game character ID. Verified memberships remain the
-basis of the website identity projection. The Forever Uploads panel shows
-the captured records, including characters that have no linked membership.
+basis of the website identity projection. The **GuildSync Activity** section below the Discord, Players, and Characters
+columns summarizes active and pending keys, the latest receipt by guild, and
+unassigned installations. Filter the latest 100 events by player and guild to
+review issuance, assignment, pairing, revocation, receipts and authenticated
+upload failures. Expand the captured-notes list for each guild to inspect all
+records, including characters without a linked membership.
 The standalone JSON roster is available independently.
 
 For the first end-to-end validation, use an approved fixture on Development or
