@@ -163,8 +163,8 @@ or broken link occupies the folder name, Setup saves that entry in a
 ### Send public guild notes to the website
 
 1. In the portal, the Guild Leader opens **Admin → Player Manager**, expands
-   **Upload Key** on the intended player's card, selects the configured guild and
-   enters a device name. Choose **Generate Key** and share the pairing code
+   **Upload Key** on the intended player's card, selects the configured guild,
+   and chooses **Generate Key**. Share the pairing code
    privately with that player.
 2. In Setup, choose **Production**, paste the code, and select **Install**
    within 15 minutes. Use **Development** or **Test** only for a check approved
@@ -184,8 +184,9 @@ should be current before setup.
 
 Setup stores the installation credential in Windows Credential Manager under
 the Windows account that runs the companion. The same installer can be shared
-with other guild members. Each installation gets its own code. Revoke a lost or
-retired device from the owner's **Upload Key** panel in Player Manager. Existing
+with other guild members. Each player can have one current key. For a replacement
+installation, revoke the current key from the owner's **Upload Key** panel in
+Player Manager, then generate a new code. Existing
 active unassigned installations can be assigned to a player there.
 
 Open `last-upload.json` in the companion's output folder to see the website's

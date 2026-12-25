@@ -43,7 +43,10 @@ The additive `forever_player_upload_keys` revision adds the optional
 actor ID and optional import receipt. Existing installations remain active and
 unassigned; historical issuance, pairing, revocation and receipt events are
 backfilled. Deleting a player revokes their active installations and clears
-the owner reference while preserving the audit history.
+the owner reference while preserving the audit history. Issuance and assignment
+serialize on the player row so each player can have one active key or unexpired
+pairing code. The installation UUID remains the stable identifier for uploads
+and receipts.
 
 Retail character rows and links remain in their legacy tables. Forever
 public-note observation does not confer account ownership, rank authority,

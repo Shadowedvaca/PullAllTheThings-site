@@ -184,11 +184,12 @@ Invite codes expire in 7 days. If it expires, click ✉ again.
 
 The Guild Leader opens **Admin → Player Manager**, finds the intended player
 (any guild rank), and expands **Upload Key** on that player's card. Select the
-configured guild, enter a device name, and choose **Generate Key**. Share the
-code privately. It expires after 15 minutes and can pair only one installation.
+configured guild and choose **Generate Key**. Share the code privately. It expires after 15 minutes and can pair only one installation.
 The same installation can retry a pairing whose response was lost during
-that window. Revoke a pending or paired device from the player card. A reinstall under
-the same Windows account can reuse the stored credential. Existing paired
+that window. Each player can have one active key or pending pairing code.
+Use **Revoke Key** on the player card before issuing or assigning a replacement.
+An expired code can be replaced directly. A reinstall under the same Windows
+account can reuse the stored credential. Existing paired
 devices remain usable after upgrade; select **Assign existing key** on the
 intended player's card to associate one with that player. The association
 identifies the uploader and the key continues to authorize the entire configured

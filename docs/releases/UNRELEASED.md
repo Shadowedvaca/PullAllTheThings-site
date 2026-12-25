@@ -10,9 +10,10 @@
 - Retry the automatic Forever notes capture when guild information arrives after login.
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Pair each Windows installation with a revocable website upload credential.
-- Manage upload keys for any player directly in Player Manager with a GuildSync
-  activity summary, history, and captured notes below the three columns. Retire
-  the standalone Data Quality uploads page and preserve existing paired keys.
+- Manage one current upload key per player directly in Player Manager. Generate
+  a pairing code by selecting the guild. Review activity, history, and captured
+  notes below the three columns. The standalone Data Quality uploads page is
+  retired, and existing paired keys are preserved.
 - Provide an HTTPS upload gateway with request limits and a dedicated
   application disable switch.
 - Preserve files that occupy the Windows addon's installation path when repairing setup.

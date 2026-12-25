@@ -400,8 +400,8 @@ async def test_paired_installations_are_independent_scoped_and_revocable(
     pvp = request_body(
         (CHARACTER, "Must not change"), scope_key="fixture-pvp", ruleset="pvp"
     )
-    code = await issue_pairing(guild_db, "fixture-pve", "Officer PC", 1)
-    another_code = await issue_pairing(guild_db, "fixture-pve", "Other officer PC", 1)
+    code = await issue_pairing(guild_db, "fixture-pve", 1)
+    another_code = await issue_pairing(guild_db, "fixture-pve", 1)
     ident = code.split(".")[0]
     device = f"{ident}.{'a' * 43}"
     other = f"{another_code.split('.')[0]}.{'b' * 43}"
@@ -489,7 +489,7 @@ async def test_expired_pairing_and_installation_budget(public_site, guild_db):
     from sv_common.guild_sync.forever_installations import issue_pairing
 
     client, path = public_site
-    code = await issue_pairing(guild_db, "fixture-pve", "Fixture PC", 1)
+    code = await issue_pairing(guild_db, "fixture-pve", 1)
     ident = code.split(".")[0]
     key = f"{ident}.{'j' * 43}"
     headers = {"X-API-Key": key, "X-Pairing-Code": code}
@@ -562,8 +562,8 @@ async def test_replay_of_previous_receipt_recovers_all_222_notes_from_either_dev
     )
 
     keys = []
-    for label in ("First officer", "Second officer"):
-        code = await issue_pairing(guild_db, "fixture-pve", label, 1)
+    for _ in range(2):
+        code = await issue_pairing(guild_db, "fixture-pve", 1)
         key = f"{code.split('.')[0]}.{'p' * 43}"
         assert (
             await client.post(
@@ -668,9 +668,9 @@ async def test_player_key_assignment_and_upload_activity(public_site, guild_db):
         "INSERT INTO guild_identity.players(display_name) VALUES ('Other Member') RETURNING id"
     )
     code = await issue_pairing(
-        guild_db, "fixture-pve", "Member PC", actor, assigned_player_id=member
+        guild_db, "fixture-pve", actor, assigned_player_id=member
     )
-    legacy_code = await issue_pairing(guild_db, "fixture-pve", "Legacy PC", actor)
+    legacy_code = await issue_pairing(guild_db, "fixture-pve", actor)
     member_id = UUID(hex=code.split(".")[0])
     legacy_id = UUID(hex=legacy_code.split(".")[0])
     assert {
@@ -683,9 +683,7 @@ async def test_player_key_assignment_and_upload_activity(public_site, guild_db):
     with pytest.raises(ValueError):
         await assign_installation(guild_db, legacy_id, member, actor)
     with pytest.raises(ValueError):
-        await issue_pairing(
-            guild_db, "fixture-pve", "Unknown", actor, assigned_player_id=-1
-        )
+        await issue_pairing(guild_db, "fixture-pve", actor, assigned_player_id=-1)
 
     client, path = public_site
     member_headers = {"X-API-Key": f"{member_id.hex}.{'a' * 43}"}
@@ -735,3 +733,74 @@ async def test_player_key_assignment_and_upload_activity(public_site, guild_db):
         "issued"
     ]
     assert await activity(guild_db, scope_key="fixture-pvp") == []
+
+
+async def test_player_can_only_have_one_current_upload_key(public_site, guild_db):
+    from uuid import UUID
+
+    from sv_common.guild_sync.forever_installations import (
+        PlayerAlreadyHasUploadKey,
+        assign_installation,
+        issue_pairing,
+    )
+
+    member = await guild_db.fetchval(
+        "INSERT INTO guild_identity.players(display_name) VALUES ('Single Key Member') RETURNING id"
+    )
+    legacy_code = await issue_pairing(guild_db, "fixture-pve", member)
+    legacy_id = UUID(hex=legacy_code.split(".")[0])
+
+    results = await asyncio.gather(
+        issue_pairing(guild_db, "fixture-pve", member, assigned_player_id=member),
+        assign_installation(guild_db, legacy_id, member, member),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(result, PlayerAlreadyHasUploadKey) for result in results) == 1
+    assert sum(not isinstance(result, Exception) for result in results) == 1
+    original_code = results[0] if isinstance(results[0], str) else legacy_code
+    assigned_id = await guild_db.fetchval(
+        "SELECT id FROM guild_identity.forever_upload_installations WHERE assigned_player_id=$1",
+        member,
+    )
+    assert (
+        await guild_db.fetchval(
+            "SELECT count(*) FROM guild_identity.forever_upload_installations WHERE assigned_player_id=$1",
+            member,
+        )
+        == 1
+    )
+    with pytest.raises(PlayerAlreadyHasUploadKey):
+        await issue_pairing(guild_db, "fixture-pvp", member, assigned_player_id=member)
+    with pytest.raises(PlayerAlreadyHasUploadKey):
+        await assign_installation(guild_db, legacy_id, member, member)
+
+    await guild_db.execute(
+        "UPDATE guild_identity.forever_upload_installations SET pairing_expires_at=now() WHERE id=$1",
+        assigned_id,
+    )
+    replacement = await issue_pairing(
+        guild_db, "fixture-pvp", member, assigned_player_id=member
+    )
+    assert UUID(hex=replacement.split(".")[0]) != assigned_id
+    assert await guild_db.fetchval(
+        "SELECT pairing_digest IS NULL FROM guild_identity.forever_upload_installations WHERE id=$1",
+        assigned_id,
+    )
+
+    client, path = public_site
+    old_headers = {
+        "X-API-Key": f"{assigned_id.hex}.{'a' * 43}",
+        "X-Pairing-Code": original_code,
+    }
+    assert (
+        await client.post(path, json={"action": "pair"}, headers=old_headers)
+    ).status_code == 401
+    replacement_headers = {
+        "X-API-Key": f"{replacement.split('.')[0]}.{'b' * 43}",
+        "X-Pairing-Code": replacement,
+    }
+    assert (
+        await client.post(path, json={"action": "pair"}, headers=replacement_headers)
+    ).status_code == 200
+    with pytest.raises(PlayerAlreadyHasUploadKey):
+        await issue_pairing(guild_db, "fixture-pve", member, assigned_player_id=member)

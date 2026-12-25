@@ -15,6 +15,10 @@ class UploadRateExceeded(Exception):
     """An installation exhausted its one-minute upload allowance."""
 
 
+class PlayerAlreadyHasUploadKey(ValueError):
+    """A player already has an active key or an unexpired pairing code."""
+
+
 def _digest(value: str) -> str:
     return sha256(value.encode("ascii")).hexdigest()
 
@@ -55,47 +59,77 @@ async def record_event(
     )
 
 
+async def _lock_player_for_new_key(conn: asyncpg.Connection, player_id: int) -> None:
+    # Serialize issue and assignment for this player. Clearing expired codes
+    # also serializes against a pairing request that may still hold the key row.
+    if (
+        await conn.fetchval(
+            "SELECT id FROM guild_identity.players WHERE id=$1 FOR NO KEY UPDATE",
+            player_id,
+        )
+        is None
+    ):
+        raise ValueError("Select an existing player.")
+    await conn.execute(
+        """
+        UPDATE guild_identity.forever_upload_installations
+        SET pairing_digest=NULL
+        WHERE assigned_player_id=$1 AND revoked_at IS NULL AND paired_at IS NULL
+          AND pairing_digest IS NOT NULL AND pairing_expires_at <= clock_timestamp()
+        """,
+        player_id,
+    )
+    if await conn.fetchval(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM guild_identity.forever_upload_installations
+            WHERE assigned_player_id=$1 AND revoked_at IS NULL
+              AND (paired_at IS NOT NULL OR pairing_digest IS NOT NULL)
+        )
+        """,
+        player_id,
+    ):
+        raise PlayerAlreadyHasUploadKey("Revoke the player's current upload key first.")
+
+
 async def issue_pairing(
     pool: asyncpg.Pool,
     scope_key: str,
-    label: str,
-    player_id: int,
+    actor_player_id: int,
     *,
     assigned_player_id: int | None = None,
 ) -> str:
     installation_id = uuid4()
     token = token_urlsafe(24)
     async with pool.acquire() as conn, conn.transaction():
+        if assigned_player_id is not None:
+            await _lock_player_for_new_key(conn, assigned_player_id)
         result = await conn.fetchval(
             """
             INSERT INTO guild_identity.forever_upload_installations
                 (id,guild_id,label,created_by,pairing_digest,pairing_expires_at,assigned_player_id)
-            SELECT $1,id,$2,$3,$4,now() + interval '15 minutes',$6
-            FROM guild_identity.guild_scopes WHERE scope_key=$5 AND game='forever'
-              AND ($6::int IS NULL OR EXISTS (
-                  SELECT 1 FROM guild_identity.players WHERE id=$6
-              ))
+            SELECT $1,id,'GuildSync upload key',$2,$3,clock_timestamp() + interval '15 minutes',$5
+            FROM guild_identity.guild_scopes WHERE scope_key=$4 AND game='forever'
             RETURNING id
             """,
             installation_id,
-            label,
-            player_id,
+            actor_player_id,
             _digest(token),
             scope_key,
             assigned_player_id,
         )
         if result is None:
-            raise ValueError(
-                "Select a configured Forever guild and an existing player."
-            )
-        await record_event(conn, installation_id, "issued", actor_player_id=player_id)
+            raise ValueError("Select a configured Forever guild.")
+        await record_event(
+            conn, installation_id, "issued", actor_player_id=actor_player_id
+        )
     return f"{installation_id.hex}.{token}"
 
 
 async def installations(pool: asyncpg.Pool) -> list[asyncpg.Record]:
     return await pool.fetch(
         """
-        SELECT i.id,g.scope_key,g.guild_name,g.region,g.ruleset,i.label,
+        SELECT i.id,g.scope_key,g.guild_name,g.region,g.ruleset,
                i.assigned_player_id,p.display_name AS player_name,
                i.created_at,i.pairing_expires_at,i.paired_at,i.revoked_at,i.last_upload_at,
                i.pairing_expires_at <= now() AS pairing_expired
@@ -114,22 +148,20 @@ async def assign_installation(
     actor_player_id: int,
 ) -> None:
     async with pool.acquire() as conn, conn.transaction():
+        await _lock_player_for_new_key(conn, assigned_player_id)
         result = await conn.fetchval(
             """
             UPDATE guild_identity.forever_upload_installations
             SET assigned_player_id=$2
             WHERE id=$1 AND assigned_player_id IS NULL AND revoked_at IS NULL
-              AND (paired_at IS NOT NULL OR pairing_expires_at > now())
-              AND EXISTS (SELECT 1 FROM guild_identity.players WHERE id=$2)
+              AND (paired_at IS NOT NULL OR pairing_expires_at > clock_timestamp())
             RETURNING id
             """,
             installation_id,
             assigned_player_id,
         )
         if result is None:
-            raise ValueError(
-                "Select an available unassigned key and an existing player."
-            )
+            raise ValueError("Select an available unassigned key.")
         await record_event(
             conn, installation_id, "assigned", actor_player_id=actor_player_id
         )
@@ -181,7 +213,7 @@ async def activity(
     return await pool.fetch(
         """
         SELECT e.id,e.event_type,e.occurred_at,e.player_id,e.player_name,e.actor_player_id,
-               actor.display_name AS actor_name,i.label,g.scope_key,g.guild_name,g.region,g.ruleset,
+               actor.display_name AS actor_name,g.scope_key,g.guild_name,g.region,g.ruleset,
                e.detail,e.receipt_id,r.received,r.updated,r.unmatched,r.stale,r.conflicting
         FROM guild_identity.forever_upload_events e
         JOIN guild_identity.forever_upload_installations i ON i.id=e.installation_id

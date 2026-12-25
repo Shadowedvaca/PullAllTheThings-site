@@ -687,18 +687,18 @@ async def admin_guildsync_data(
 @router.post("/players/{player_id}/guildsync/issue")
 async def admin_guildsync_issue(
     player_id: int, request: Request, scope_key: str = Form(max_length=100),
-    label: str = Form(max_length=80), db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     pool=Depends(get_db_pool),
 ):
     actor = await _guildsync_admin(request, db)
     if not get_settings().forever_upload_url:
         return _guildsync_response(error="The upload endpoint is disabled.", status=409)
-    if not label.strip():
-        return _guildsync_response(error="Enter a device name.", status=400)
     try:
         code = await forever_installations.issue_pairing(
-            pool, scope_key, label.strip(), actor.id, assigned_player_id=player_id
+            pool, scope_key, actor.id, assigned_player_id=player_id
         )
+    except forever_installations.PlayerAlreadyHasUploadKey as exc:
+        return _guildsync_response(error=str(exc), status=409)
     except ValueError as exc:
         return _guildsync_response(error=str(exc), status=400)
     return _guildsync_response({"pairing_code": code})

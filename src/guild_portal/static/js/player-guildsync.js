@@ -1,4 +1,4 @@
-// GuildSync device management inside Player Manager.
+// GuildSync upload keys inside Player Manager.
 'use strict';
 
 window.playerGuildSync = (() => {
@@ -44,15 +44,14 @@ window.playerGuildSync = (() => {
             <span class="pm-guildsync-state">${state}</span>`;
     }
 
-    function deviceRow(device) {
+    function keyRow(device, unassigned = false) {
         return `<div class="pm-guildsync-device">
             <div class="pm-guildsync-device-heading">
-                <strong>${escHtml(device.label)}</strong> ${badge(status(device))}
-                ${live(device) ? `<button class="btn btn-danger btn-sm" type="button"
-                    data-guildsync-action="revoke" data-device="${escAttr(device.id)}"
-                    aria-label="Revoke ${escAttr(device.label)}">Revoke</button>` : ''}
+                <strong>${escHtml(guild(device))}</strong> ${badge(status(device))}
+                <button class="btn btn-danger btn-sm" type="button"
+                    data-guildsync-action="revoke" data-device="${escAttr(device.id)}">Revoke Key</button>
             </div>
-            <div class="pm-reg-panel__row"><span class="pm-reg-panel__label">Guild</span><span>${escHtml(guild(device))}</span></div>
+            ${unassigned ? `<div class="pm-reg-panel__row"><span class="pm-reg-panel__label">Issued</span><span>${escHtml(when(device.created_at))} · ${escHtml(device.id.slice(-8))}</span></div>` : ''}
             <div class="pm-reg-panel__row"><span class="pm-reg-panel__label">Last upload</span><span>${escHtml(when(device.last_upload_at))}</span></div>
             ${status(device) === 'Pending' ? `<div class="pm-reg-panel__row"><span class="pm-reg-panel__label">Code expires</span><span>${escHtml(when(device.pairing_expires_at))}</span></div>` : ''}
         </div>`;
@@ -62,12 +61,12 @@ window.playerGuildSync = (() => {
         const id = player.id;
         if (openPlayer !== id) return '';
         if (!data) return `<div id="pm-guildsync-panel-${id}" class="pm-reg-panel">GuildSync data is unavailable. Use Refresh below.</div>`;
-        const devices = data.installations.filter(d => d.assigned_player_id === id);
+        const keys = data.installations.filter(d => d.assigned_player_id === id && live(d));
         const available = data.installations.filter(d => d.assigned_player_id == null && live(d));
         const code = pairing?.playerId === id && pairing.expiresAt > Date.now() ? pairing.code : null;
 
         return `<div id="pm-guildsync-panel-${id}" class="pm-reg-panel pm-guildsync-player">
-            ${devices.length ? devices.map(deviceRow).join('') : '<p class="pm-reg-panel__none">No upload keys assigned.</p>'}
+            ${keys.length ? keys.map(d => keyRow(d)).join('') : '<p class="pm-reg-panel__none">No upload key assigned.</p>'}
             ${code ? `<div class="pm-guildsync-code">
                 <label for="guildsync-code-${id}">Pairing code</label>
                 <input class="form-control" id="guildsync-code-${id}" value="${escAttr(code)}" readonly autocomplete="off" spellcheck="false">
@@ -76,20 +75,18 @@ window.playerGuildSync = (() => {
                     <span class="pm-reg-panel__none">Expires in 15 minutes</span>
                 </div>
             </div>` : ''}
-            ${data.enabled && data.scopes.length ? `<form class="pm-guildsync-form" data-guildsync-form="issue" data-player="${id}">
+            ${keys.length ? '' : data.enabled && data.scopes.length ? `<form class="pm-guildsync-form" data-guildsync-form="issue" data-player="${id}">
                 <label for="guildsync-guild-${id}">Guild</label>
                 <select class="form-control" id="guildsync-guild-${id}" name="scope_key" required>
                     ${data.scopes.map(s => `<option value="${escAttr(s.scope_key)}">${escHtml(guild(s))}</option>`).join('')}
                 </select>
-                <label for="guildsync-device-${id}">Device name</label>
-                <input class="form-control" id="guildsync-device-${id}" name="label" maxlength="80" placeholder="Gaming PC" required>
                 <button class="btn btn-primary btn-sm" type="submit">Generate Key</button>
             </form>` : `<p class="pm-reg-panel__none">${data.enabled ? 'Configure a Forever guild before issuing keys.' : 'Upload endpoint is disabled.'}</p>`}
-            ${available.length ? `<form class="pm-guildsync-form" data-guildsync-form="assign" data-player="${id}">
+            ${!keys.length && available.length ? `<form class="pm-guildsync-form" data-guildsync-form="assign" data-player="${id}">
                 <label for="guildsync-assign-${id}">Assign existing key</label>
                 <select class="form-control" id="guildsync-assign-${id}" name="installation_id" required>
                     <option value="">Select unassigned key</option>
-                    ${available.map(d => `<option value="${escAttr(d.id)}">${escHtml(d.label)} — ${escHtml(guild(d))}</option>`).join('')}
+                    ${available.map(d => `<option value="${escAttr(d.id)}">${escHtml(guild(d))} — ${escHtml(when(d.created_at))} · ${escHtml(d.id.slice(-8))}</option>`).join('')}
                 </select>
                 <button class="btn btn-secondary btn-sm" type="submit">Assign Key</button>
             </form>` : ''}
@@ -111,7 +108,7 @@ window.playerGuildSync = (() => {
             `<details class="pm-match-panel"><summary class="pm-match-summary">
                 <span class="pm-match-summary__title">Unassigned keys (${unassigned.length})</span>
                 <span class="pm-match-summary__hint">Assign a key from a player card</span>
-            </summary><div class="pm-guildsync-unassigned">${unassigned.map(deviceRow).join('')}</div></details>` : '';
+            </summary><div class="pm-guildsync-unassigned">${unassigned.map(d => keyRow(d, true)).join('')}</div></details>` : '';
     }
 
     function renderActivity() {
@@ -121,14 +118,13 @@ window.playerGuildSync = (() => {
                 ? `${e.received} received · ${e.unmatched} unmatched${e.detail === 'replay' ? ' · Replay' : ''}`
                 : e.detail || (e.actor_name ? 'By ' + e.actor_name : '—');
             return `<tr><td>${escHtml(when(e.occurred_at))}</td>
-                <td>${escHtml(e.player_name || (e.player_id ? 'Player ' + e.player_id : 'Unassigned'))}
-                    <div class="pm-count">${escHtml(e.label)}</div></td>
+                <td>${escHtml(e.player_name || (e.player_id ? 'Player ' + e.player_id : 'Unassigned'))}</td>
                 <td>${escHtml(guild(e))}</td><td>${escHtml(labels[e.event_type] || e.event_type)}</td>
                 <td class="${e.event_type === 'failed' ? 'pm-guildsync-error' : ''}">${escHtml(result)}
                     ${e.receipt_id ? `<div class="pm-count">Receipt ${e.receipt_id}</div>` : ''}</td></tr>`;
         }).join('');
         document.getElementById('guildsync-log').innerHTML = rows ?
-            `<table class="table"><thead><tr><th>Time</th><th>Player / Device</th><th>Guild</th><th>Activity</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>` :
+            `<table class="table"><thead><tr><th>Time</th><th>Player</th><th>Guild</th><th>Activity</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>` :
             '<p class="pm-reg-panel__none">No activity for these filters.</p>';
     }
 
@@ -219,7 +215,7 @@ window.playerGuildSync = (() => {
                 showStatus('Select and copy the pairing code.', 'success');
             }
         } else if (kind === 'revoke') {
-            if (!window.confirm('Revoke this device’s upload key?')) return;
+            if (!window.confirm('Revoke this upload key?')) return;
             if (await submit('/admin/players/guildsync/' + encodeURIComponent(device) + '/revoke', new URLSearchParams(), action)) {
                 pairing = null;
                 showStatus('Upload key revoked.', 'success');
