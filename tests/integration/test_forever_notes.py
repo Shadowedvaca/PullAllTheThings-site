@@ -483,6 +483,62 @@ async def test_paired_installations_are_independent_scoped_and_revocable(
     ).status_code == 200
 
 
+async def test_first_pairing_deadline_and_same_installation_retry(
+    public_site, guild_db
+):
+    from uuid import UUID
+
+    from sv_common.guild_sync.forever_installations import issue_pairing
+
+    before = await guild_db.fetchval("SELECT clock_timestamp()")
+    code = await issue_pairing(guild_db, "fixture-pve", 1)
+    after = await guild_db.fetchval("SELECT clock_timestamp()")
+    installation_id = UUID(hex=code.split(".")[0])
+    first_deadline = await guild_db.fetchval(
+        "SELECT pairing_expires_at FROM guild_identity.forever_upload_installations WHERE id=$1",
+        installation_id,
+    )
+    assert before + timedelta(hours=24) <= first_deadline <= after + timedelta(hours=24)
+
+    original_deadline = await guild_db.fetchval(
+        """
+        UPDATE guild_identity.forever_upload_installations
+        SET created_at=created_at - interval '23 hours',
+            pairing_expires_at=pairing_expires_at - interval '23 hours'
+        WHERE id=$1 RETURNING pairing_expires_at
+        """,
+        installation_id,
+    )
+    client, path = public_site
+    headers = {"X-API-Key": f"{installation_id.hex}.{'a' * 43}", "X-Pairing-Code": code}
+    first = await client.post(path, json={"action": "pair"}, headers=headers)
+    assert first.status_code == 200
+    dates = await guild_db.fetchrow(
+        "SELECT paired_at,pairing_expires_at FROM guild_identity.forever_upload_installations WHERE id=$1",
+        installation_id,
+    )
+    assert dates["pairing_expires_at"] == dates["paired_at"] + timedelta(minutes=15)
+    assert dates["pairing_expires_at"] < original_deadline
+    assert (
+        await client.post(path, json={"action": "pair"}, headers=headers)
+    ).status_code == 200
+
+    await guild_db.execute(
+        "UPDATE guild_identity.forever_upload_installations SET pairing_expires_at=now() WHERE id=$1",
+        installation_id,
+    )
+    assert (
+        await client.post(path, json={"action": "pair"}, headers=headers)
+    ).status_code == 401
+    upload = await client.post(
+        path,
+        json=request_body((CHARACTER, "Upload after the pairing window")),
+        headers={"X-API-Key": headers["X-API-Key"]},
+    )
+    assert upload.status_code == 200
+    assert upload.json()["data"]["updated"] == 1
+
+
 async def test_expired_pairing_and_installation_budget(public_site, guild_db):
     from uuid import UUID
 
@@ -500,14 +556,22 @@ async def test_expired_pairing_and_installation_budget(public_site, guild_db):
     assert (
         await client.post(path, json={"action": "pair"}, headers=headers)
     ).status_code == 401
-    await guild_db.execute(
+    near_deadline = await guild_db.fetchval(
         """UPDATE guild_identity.forever_upload_installations
-           SET pairing_expires_at = now() + interval '1 minute' WHERE id = $1""",
+           SET pairing_expires_at = now() + interval '1 minute' WHERE id = $1
+           RETURNING pairing_expires_at""",
         UUID(hex=ident),
     )
     assert (
         await client.post(path, json={"action": "pair"}, headers=headers)
     ).status_code == 200
+    assert (
+        await guild_db.fetchval(
+            "SELECT pairing_expires_at FROM guild_identity.forever_upload_installations WHERE id=$1",
+            UUID(hex=ident),
+        )
+        == near_deadline
+    )
     payload = request_body((CHARACTER, "Bounded upload"))
     for _ in range(12):
         assert (

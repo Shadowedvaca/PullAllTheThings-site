@@ -167,7 +167,7 @@ or broken link occupies the folder name, Setup saves that entry in a
    and chooses **Generate Key**. Share the pairing code
    privately with that player.
 2. In Setup, choose **Production**, paste the code, and select **Install**
-   within 15 minutes. Use **Development** or **Test** only for a check approved
+   within 24 hours of issuance. Use **Development** or **Test** only for a check approved
    for that environment. Those environments also require the protected site's
    username and password.
 3. Restart WoW after setup. The addon requests the roster automatically on login

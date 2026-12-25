@@ -1,5 +1,6 @@
 """Browser coverage for Player Manager's GuildSync key lifecycle."""
 
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -47,7 +48,7 @@ class UploadPool:
             "paired_at": now if paired else None,
             "revoked_at": None,
             "last_upload_at": now if paired else None,
-            "pairing_expires_at": now + timedelta(minutes=15),
+            "pairing_expires_at": now + timedelta(hours=24),
             "pairing_expired": False,
         }
 
@@ -137,6 +138,7 @@ def configured_uploads(e2e_database, monkeypatch):
 def test_guild_leader_manages_any_players_keys_in_player_manager(
     page, configured_uploads, live_test_url
 ):
+    page.clock.install()
     data_url = f"{live_test_url}/admin/players/guildsync"
 
     def sign_in():
@@ -199,7 +201,13 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
     expect(generate).to_be_visible()
     generate.click()
     expect(card.get_by_label("Pairing code")).to_have_value(f"{NEW_ID.hex}.{'a' * 32}")
-    expect(card.get_by_role("button", name="Copy code")).to_be_visible()
+    expect(card.get_by_text("Code expires")).to_be_visible()
+    copy = card.get_by_role("button", name="Copy code")
+    page.clock.fast_forward(20 * 60 * 1000)
+    copy.click()
+    expect(page.locator("#pm-status")).to_have_text(
+        re.compile("Pairing code copied|Select and copy the pairing code")
+    )
     expect(generate).to_have_count(0)
     revoke.click()
     expect(generate).to_be_visible()

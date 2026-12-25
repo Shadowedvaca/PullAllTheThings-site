@@ -25,8 +25,10 @@ The additive `forever_upload_devices` migration creates
 `forever_upload_installations` and links new paired receipts to the
 installation that first committed the import. Pairing and device secrets
 are stored as digests. Installation records track expiry, issuance, pairing,
-revocation, and bounded upload rates. Older receipts keep a null installation
-reference.
+revocation, and bounded upload rates. A newly issued code has a 24-hour first-use
+deadline. First pairing shortens the same-installation retry window to the earlier
+of that deadline or 15 minutes after pairing. Upload credentials remain valid
+until revoked. Older receipts keep a null installation reference.
 
 The `forever_guild_note_observations` migration adds the guild-wide latest
 public-note table keyed by guild and exact client character ID. Every

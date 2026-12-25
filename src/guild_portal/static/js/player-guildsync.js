@@ -57,13 +57,21 @@ window.playerGuildSync = (() => {
         </div>`;
     }
 
+    function pendingCode(playerId) {
+        if (!pairing || pairing.playerId !== playerId) return null;
+        const key = data?.installations.find(d => d.assigned_player_id === playerId &&
+            pairing.code.startsWith(d.id.replaceAll('-', '') + '.'));
+        return key && status(key) === 'Pending' && Date.parse(key.pairing_expires_at) > Date.now()
+            ? pairing.code : null;
+    }
+
     function panel(player) {
         const id = player.id;
         if (openPlayer !== id) return '';
         if (!data) return `<div id="pm-guildsync-panel-${id}" class="pm-reg-panel">GuildSync data is unavailable. Use Refresh below.</div>`;
         const keys = data.installations.filter(d => d.assigned_player_id === id && live(d));
         const available = data.installations.filter(d => d.assigned_player_id == null && live(d));
-        const code = pairing?.playerId === id && pairing.expiresAt > Date.now() ? pairing.code : null;
+        const code = pendingCode(id);
 
         return `<div id="pm-guildsync-panel-${id}" class="pm-reg-panel pm-guildsync-player">
             ${keys.length ? keys.map(d => keyRow(d)).join('') : '<p class="pm-reg-panel__none">No upload key assigned.</p>'}
@@ -72,7 +80,6 @@ window.playerGuildSync = (() => {
                 <input class="form-control" id="guildsync-code-${id}" value="${escAttr(code)}" readonly autocomplete="off" spellcheck="false">
                 <div class="pm-guildsync-form-row">
                     <button class="btn btn-secondary btn-sm" type="button" data-guildsync-action="copy" data-player="${id}">Copy code</button>
-                    <span class="pm-reg-panel__none">Expires in 15 minutes</span>
                 </div>
             </div>` : ''}
             ${keys.length ? '' : data.enabled && data.scopes.length ? `<form class="pm-guildsync-form" data-guildsync-form="issue" data-player="${id}">
@@ -201,14 +208,15 @@ window.playerGuildSync = (() => {
             pairing = null;
             renderPlayers();
         } else if (kind === 'copy') {
-            if (pairing?.playerId !== Number(player) || pairing.expiresAt <= Date.now()) {
+            const code = pendingCode(Number(player));
+            if (!code) {
                 pairing = null;
                 renderPlayers();
-                showStatus('The pairing code expired. Generate a new key.', 'error');
+                showStatus('This pairing code is no longer available.', 'error');
                 return;
             }
             try {
-                await navigator.clipboard.writeText(pairing.code);
+                await navigator.clipboard.writeText(code);
                 showStatus('Pairing code copied.', 'success');
             } catch {
                 document.getElementById('guildsync-code-' + player)?.select();
@@ -234,7 +242,7 @@ window.playerGuildSync = (() => {
             new URLSearchParams(new FormData(form)), form.querySelector('button[type="submit"]'));
         if (!result) return;
         if (kind === 'issue') {
-            pairing = {playerId: id, code: result.pairing_code, expiresAt: Date.now() + 15 * 60 * 1000};
+            pairing = {playerId: id, code: result.pairing_code};
             showStatus('Pairing code generated.', 'success');
         } else {
             showStatus('Upload key assigned.', 'success');

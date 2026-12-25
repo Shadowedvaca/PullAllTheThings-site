@@ -184,9 +184,12 @@ Invite codes expire in 7 days. If it expires, click ✉ again.
 
 The Guild Leader opens **Admin → Player Manager**, finds the intended player
 (any guild rank), and expands **Upload Key** on that player's card. Select the
-configured guild and choose **Generate Key**. Share the code privately. It expires after 15 minutes and can pair only one installation.
-The same installation can retry a pairing whose response was lost during
-that window. Each player can have one active key or pending pairing code.
+configured guild and choose **Generate Key**. Share the code privately. A new
+code is valid for 24 hours from issuance and pairs one installation. After the
+first successful pairing, that same installation can retry a lost response for
+up to 15 minutes, within the original deadline. The desktop upload credential
+remains valid until revoked. Each player can have one active key or pending
+pairing code.
 Use **Revoke Key** on the player card before issuing or assigning a replacement.
 An expired code can be replaced directly. A reinstall under the same Windows
 account can reuse the stored credential. Existing paired

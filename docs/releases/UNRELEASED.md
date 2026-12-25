@@ -9,7 +9,8 @@
 - Persist every readable public note by configured guild and exact game character ID, including unlinked characters.
 - Retry the automatic Forever notes capture when guild information arrives after login.
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
-- Pair each Windows installation with a revocable website upload credential.
+- Give each newly generated pairing code 24 hours for first-time use, then issue
+  a revocable credential for website uploads.
 - Manage one current upload key per player directly in Player Manager. Generate
   a pairing code by selecting the guild. Review activity, history, and captured
   notes below the three columns. The standalone Data Quality uploads page is

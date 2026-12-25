@@ -108,7 +108,7 @@ async def issue_pairing(
             """
             INSERT INTO guild_identity.forever_upload_installations
                 (id,guild_id,label,created_by,pairing_digest,pairing_expires_at,assigned_player_id)
-            SELECT $1,id,'GuildSync upload key',$2,$3,clock_timestamp() + interval '15 minutes',$5
+            SELECT $1,id,'GuildSync upload key',$2,$3,clock_timestamp() + interval '24 hours',$5
             FROM guild_identity.guild_scopes WHERE scope_key=$4 AND game='forever'
             RETURNING id
             """,
@@ -257,14 +257,15 @@ async def pair_installation(
         ):
             raise PermissionError
         if row["credential_digest"] is not None:
-            # The same pairing and installation secrets can recover a lost response.
+            # The same installation can retry a lost response within the shortened window.
             if not compare_digest(row["credential_digest"], device_digest):
                 raise PermissionError
         else:
             await conn.execute(
                 """
                 UPDATE guild_identity.forever_upload_installations
-                SET credential_digest = $2, paired_at = now()
+                SET credential_digest = $2, paired_at = now(),
+                    pairing_expires_at = LEAST(pairing_expires_at, now() + interval '15 minutes')
                 WHERE id = $1
                 """,
                 installation_id,
