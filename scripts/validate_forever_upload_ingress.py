@@ -1,4 +1,4 @@
-"""Exercise both checked-in Production vhosts in an isolated Nginx container."""
+"""Exercise the checked-in Forever upload vhosts in an isolated Nginx container."""
 
 import json
 import socket
@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UPLOAD = "/api/guild-sync/forever-upload"
 PUBLIC = "uploads.pullallthethings.com"
 PORTAL = "pullallthethings.com"
+DEV = "dev.pullallthethings.com"
 IMAGE = "nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"
 
 
@@ -33,6 +34,7 @@ class Upstream(BaseHTTPRequestHandler):
                 "method": self.command,
                 "host": self.headers["Host"],
                 "cookie": self.headers.get("Cookie"),
+                "authorization": self.headers.get("Authorization"),
             }
         ).encode()
         self.send_response(200)
@@ -84,7 +86,11 @@ def run_validation():
         while http_port == https_port:
             http_port = unused_port()
         vhosts = []
-        for name in ("pullallthething.com.conf", "uploads.pullallthethings.com.conf"):
+        for name in (
+            "pullallthething.com.conf",
+            "uploads.pullallthethings.com.conf",
+            "dev.pullallthethings.com.conf",
+        ):
             config = (ROOT / "deploy" / "nginx" / name).read_text()
             vhosts.append(
                 config.replace("listen 443 ssl;", f"listen {https_port} ssl;")
@@ -95,7 +101,10 @@ def run_validation():
         config_path = scratch / "default.conf"
         config_path.write_text("\n".join(vhosts))
         mounts = ["-v", f"{config_path}:/etc/nginx/conf.d/default.conf:ro"]
-        for host in (PUBLIC, PORTAL):
+        credentials = scratch / "dev-htpasswd"
+        credentials.write_text("synthetic-user:unused\n")
+        mounts.extend(("-v", f"{credentials}:/etc/nginx/htpasswd/dev:ro"))
+        for host in (PUBLIC, PORTAL, DEV):
             for item in (certificate, key):
                 mounts.extend(
                     ("-v", f"{item}:/etc/letsencrypt/live/{host}/{item.name}:ro")
@@ -187,10 +196,54 @@ def run_validation():
                 "method": "POST",
                 "host": PUBLIC,
                 "cookie": None,
+                "authorization": None,
             }
             assert 429 in [request("POST", UPLOAD, body=b"{}")[0] for _ in range(9)]
+            for protected in ("/", "/admin/players", "/api/health", "/static/"):
+                assert request("GET", protected, host=DEV)[0] == 401
+            for protected in ("/api/guild-sync/addon-upload/v2", UPLOAD + "/other"):
+                assert request("POST", protected, host=DEV, body=b"{}")[0] == 401
+            assert request("GET", UPLOAD, host=DEV)[0] == 405
+            assert request("POST", UPLOAD + "?extra=1", host=DEV)[0] == 400
+            assert (
+                request(
+                    "POST",
+                    UPLOAD,
+                    host=DEV,
+                    headers={"Content-Length": str(8 * 1024 * 1024 + 1)},
+                )[0]
+                == 413
+            )
+            assert request("POST", UPLOAD, host=DEV, body=b"{}")[0] == 401
+            key_headers = {"X-API-Key": "synthetic-ingress-key"}
+            assert (
+                request("POST", UPLOAD, host=DEV, body=b"{}", headers=key_headers)[0]
+                == 200
+            )
+            status, result = request(
+                "POST",
+                UPLOAD,
+                host=DEV,
+                body=b"{}",
+                headers={
+                    **key_headers,
+                    "Authorization": "Basic synthetic-unused",
+                    "Cookie": "patt_token=synthetic",
+                },
+            )
+            assert status == 200
+            assert json.loads(result) == {
+                "method": "POST",
+                "host": DEV,
+                "cookie": None,
+                "authorization": None,
+            }
+            assert 429 in [
+                request("POST", UPLOAD, host=DEV, body=b"{}")[0] for _ in range(9)
+            ]
             print(
-                "Forever Nginx gateway verified: exact method and path, isolation, TLS, body and traffic limits."
+                "Forever Nginx gateways verified: exact paths, Development portal auth, "
+                "upload credentials, credential stripping, TLS, body and traffic limits."
             )
         finally:
             subprocess.run(["docker", "stop", name], check=False, capture_output=True)

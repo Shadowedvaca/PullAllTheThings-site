@@ -15,7 +15,7 @@ $fixture = 'ForeverRosterExportDB = {lastExport = {version=1,guildName="Example 
 [IO.File]::WriteAllText((Join-Path $saved 'ForeverRosterExport.lua'),$fixture)
 $installation = [guid]::NewGuid().ToString('N')
 $settings.upload_device = @{
-    url='https://uploads.pullallthethings.com/api/guild-sync/forever-upload'
+    url='https://dev.pullallthethings.com/api/guild-sync/forever-upload'
     installation_id=$installation; scope_key='fixture'; guild_name='Example Guild'; region='us'; ruleset='pve'
 }
 [IO.File]::WriteAllText($config,($settings | ConvertTo-Json -Depth 3 -Compress))
@@ -28,8 +28,8 @@ try {
 import os
 from companion_app.forever_pairing import device_target, save_secret
 device = os.environ["PATT_SMOKE_UPLOAD_DEVICE"]
-url = "https://uploads.pullallthethings.com/api/guild-sync/forever-upload"
-save_secret(device_target(url, device), {"key": device + "." + "a" * 43, "auth": None})
+url = "https://dev.pullallthethings.com/api/guild-sync/forever-upload"
+save_secret(device_target(url, device), {"key": device + "." + "a" * 43})
 '@ | python -
     if ($LASTEXITCODE -ne 0) { throw 'The synthetic Windows upload credential could not be saved.' }
     $watcher = Start-Process -FilePath $exe -ArgumentList ('--watch "'+$config+'"') -WorkingDirectory $scratch -WindowStyle Hidden -PassThru
@@ -63,7 +63,7 @@ save_secret(device_target(url, device), {"key": device + "." + "a" * 43, "auth":
     @'
 import os
 from companion_app.forever_pairing import delete_secret, device_target
-url = "https://uploads.pullallthethings.com/api/guild-sync/forever-upload"
+url = "https://dev.pullallthethings.com/api/guild-sync/forever-upload"
 delete_secret(device_target(url, os.environ["PATT_SMOKE_UPLOAD_DEVICE"]))
 '@ | python -
     $credentialCleanup = $LASTEXITCODE

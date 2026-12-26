@@ -145,7 +145,7 @@ docker compose -f /opt/guild-portal/docker-compose.guild.yml restart app-prod
 ```
 
 - Service names: `app`, `db` — host loopback port 8100
-- Nginx proxies `dev.pullallthethings.com` → 8100 (behind htpasswd auth)
+- Nginx proxies `dev.pullallthethings.com` → 8100. See the upload ingress below.
 
 ```bash
 ssh my-web-apps-dev
@@ -178,9 +178,23 @@ docker compose -f /opt/guild-portal/docker-compose.test.yml logs app -f
 
 The Windows Production target is
 `https://uploads.pullallthethings.com/api/guild-sync/forever-upload`.
-Developer and test validation use the same path on the protected Development
-and Test site hostnames. The Production app container binds to host loopback,
-and the database stays on the Docker network.
+Development and Test use the same path on their own hostnames. The apps bind
+to host loopback, and the databases stay on the Docker network.
+
+For Development, use the
+[Development vhost](../deploy/nginx/dev.pullallthethings.com.conf). Only the exact
+HTTPS `POST /api/guild-sync/forever-upload` uses pairing and device credentials
+in place of the shared site password. Nginx applies body, rate, and connection
+limits and strips site auth and cookies from that request. The portal, other
+API paths and static assets still require the existing site password. Test
+continues to require its site password for uploads.
+
+To activate an approved gateway change, back up the active Development vhost
+outside the enabled configuration directory, preserve its other locations,
+validate with `nginx -t`, then reload. Confirm an upload without a device key
+gets the app's HTTP 401 and that portal requests still get the Nginx Basic
+challenge. Restore the saved vhost and validate and reload it to roll back
+the route exception.
 
 For an approved Production rollout, use
 [`deploy/nginx/uploads.pullallthethings.com.conf`](../deploy/nginx/uploads.pullallthethings.com.conf)
@@ -197,7 +211,7 @@ After the hardened gateway is ready, set `FOREVER_UPLOAD_URL` in the approved
 environment configuration to the exact HTTPS URL above. The app uses the
 configured hostname and path to admit uploads. An empty value disables
 pairing and uploads. Development and Test configure their own hostnames in
-Compose. They keep the existing site password in front of the endpoint.
+Compose.
 
 Verify HTTPS, a 401 for the upload POST without a device credential, a 405 for
 GET on the upload route, a denial on the main hostname, and external denial

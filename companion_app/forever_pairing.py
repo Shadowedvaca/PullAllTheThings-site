@@ -8,6 +8,7 @@ from secrets import token_urlsafe
 import httpx
 
 UPLOAD_PATH = "/api/guild-sync/forever-upload"
+SITE_PASSWORD_ENVIRONMENT = "Test"
 UPLOAD_HOSTS = {
     "Production": "uploads.pullallthethings.com",
     "Development": "dev.pullallthethings.com",
@@ -82,7 +83,12 @@ def pair(
     existing = read_secret(target, vault=vault)
     key = existing["key"] if existing else f"{installation_id}.{token_urlsafe(32)}"
     # Persist the same device key before the request so a lost response is retryable.
-    save_secret(target, {"key": key, "auth": auth}, vault=vault)
+    secret = {"key": key}
+    if environment == SITE_PASSWORD_ENVIRONMENT and auth is not None:
+        secret["auth"] = auth
+    else:
+        auth = None
+    save_secret(target, secret, vault=vault)
     try:
         response = post(
             url,

@@ -15,8 +15,9 @@
   a pairing code by selecting the guild. Review activity, history, and captured
   notes below the three columns. The standalone Data Quality uploads page is
   retired, and existing paired keys are preserved.
-- Provide an HTTPS upload gateway with request limits and a dedicated
-  application disable switch.
+- Provide HTTPS upload gateways with request limits and a dedicated application
+  disable switch. The exact Development upload route uses pairing credentials.
+  The Development portal retains its existing sign-in.
 - Preserve files that occupy the Windows addon's installation path when repairing setup.
 
 ## Validation

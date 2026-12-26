@@ -166,10 +166,9 @@ or broken link occupies the folder name, Setup saves that entry in a
    **Upload Key** on the intended player's card, selects the configured guild,
    and chooses **Generate Key**. Share the pairing code
    privately with that player.
-2. In Setup, choose **Production**, paste the code, and select **Install**
-   within 24 hours of issuance. Use **Development** or **Test** only for a check approved
-   for that environment. Those environments also require the protected site's
-   username and password.
+2. In Setup, choose the environment that issued the code. Paste it and select
+   **Install** within 24 hours of issuance. **Development** and **Production**
+   use only the pairing code. **Test** also requires its site's username and password.
 3. Restart WoW after setup. The addon requests the roster automatically on login
    and retries while the guild roster becomes available, then captures
    periodically during play. A normal logout, exit, or UI reload saves the

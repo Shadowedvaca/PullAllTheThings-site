@@ -562,10 +562,10 @@ def setup_window():
     gateway.columnconfigure(1, weight=1)
 
     def show_gateway(*_args):
-        if environment.get() == "Production":
-            gateway.grid_remove()
-        else:
+        if environment.get() == forever_pairing.SITE_PASSWORD_ENVIRONMENT:
             gateway.grid()
+        else:
+            gateway.grid_remove()
 
     environment.trace_add("write", show_gateway)
     show_gateway()
@@ -588,7 +588,7 @@ def setup_window():
             )
             if pairing_code.get().strip():
                 auth = None
-                if environment.get() != "Production":
+                if environment.get() == forever_pairing.SITE_PASSWORD_ENVIRONMENT:
                     if not gateway_user.get() or not gateway_password.get():
                         raise ValueError(
                             "Enter both sign-in fields for the protected website."

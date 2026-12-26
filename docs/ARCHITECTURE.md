@@ -608,7 +608,8 @@ evidence contract.
 ### 5.5 Networking
 
 - **Nginx** on each server terminates TLS and proxies the subdomain to `localhost:8100`
-- Dev and test are behind HTTP basic auth (`/etc/nginx/htpasswd/`).
+- The Development and Test portals require HTTP Basic authentication. The exact
+  Development Forever upload POST uses pairing and device credentials.
 - The Forever companion uses `POST /api/guild-sync/forever-upload`. In Production
   the dedicated `uploads.pullallthethings.com` Nginx site forwards only that
   method and path. The portal issues one code per installation. A paired device

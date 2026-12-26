@@ -212,7 +212,8 @@ The standalone JSON roster is available independently.
 
 For the first end-to-end validation, use an approved fixture on Development or
 Test and an officer's Windows PC that can reach the intended HTTPS endpoint.
-Pair the [Windows installer](../companion_app/README.md#send-public-guild-notes-to-the-website),
+Development Setup needs only the pairing code. Give the Test site credentials
+privately when validating on Test. Pair the [Windows installer](../companion_app/README.md#send-public-guild-notes-to-the-website),
 log in with the guild window closed, wait for the automatic roster capture,
 and log out normally. Confirm the import receipt in `last-upload.json` and
 compare the received count with the guild observations and the known

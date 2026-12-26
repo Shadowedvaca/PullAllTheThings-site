@@ -18,8 +18,14 @@ class Vault:
         self.entries[service, target] = value
 
 
+@pytest.mark.parametrize(
+    ("environment", "expected_auth"),
+    [("Development", None), ("Test", ("fixture-user", "fixture-password"))],
+)
 def test_pairing_reuses_the_key_after_a_lost_response_and_keeps_it_in_the_vault(
     monkeypatch,
+    environment,
+    expected_auth,
 ):
     code = f"{'a' * 32}.{'b' * 32}"
     requests = []
@@ -48,22 +54,27 @@ def test_pairing_reuses_the_key_after_a_lost_response_and_keeps_it_in_the_vault(
     arguments = dict(
         guild="Fixture Guild",
         region="us",
-        auth=("dev-user", "fixture"),
+        auth=("fixture-user", "fixture-password"),
         vault=vault,
         post=post,
     )
     with pytest.raises(ValueError, match="Retry setup"):
-        forever_pairing.pair("Development", code, **arguments)
-    settings = forever_pairing.pair("Development", code, **arguments)
+        forever_pairing.pair(environment, code, **arguments)
+    settings = forever_pairing.pair(environment, code, **arguments)
     assert requests[0] == requests[1]
     url, request = requests[1]
     assert url == settings["url"] and url.endswith("/api/guild-sync/forever-upload")
     assert request["headers"]["X-Pairing-Code"] == code
     assert request["follow_redirects"] is False
+    assert request["auth"] == expected_auth
+    target = forever_pairing.device_target(url, settings["installation_id"])
+    if expected_auth is None:
+        assert set(forever_pairing.read_secret(target, vault=vault)) == {"key"}
     assert "key" not in settings and "auth" not in settings
     monkeypatch.setattr(forever_pairing, "_vault", lambda: vault)
     connection = watch_forever_notes.load_device(settings)
     assert connection.paired and connection.api_key == request["headers"]["X-API-Key"]
+    assert connection.auth == expected_auth
     with pytest.raises(ValueError, match="website upload address"):
         watch_forever_notes.load_device(
             {**settings, "url": "https://other.example/upload"}
