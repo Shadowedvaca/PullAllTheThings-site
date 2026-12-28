@@ -1,6 +1,6 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration retail_guild_note_scopes.**
+> **Canonical schema reference — current through migration shared_guildsync_pairing.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
@@ -57,11 +57,22 @@ distinct realms use separate scope keys. Existing scopes and keys retain their
 IDs and credentials. Downgrade stops if the data would violate the earlier
 realm-independent uniqueness rule.
 
+The `shared_guildsync_pairing` revision adds
+`guildsync_installation_guilds`, a many-to-many grant table between installations
+and configured guilds. A shared installation has a null legacy `guild_id` and
+one grant row per approved guild. A preexisting single-guild credential keeps
+its original `guild_id` and authorization. Pairing and configuration expose only
+the granted guild metadata. Each upload is authorized by both credential and
+guild grant, and audit events with receipts use the receipt's guild. Issuance
+locks the player row so a new shared key cannot coexist with another current
+key on that player. Revocation disables the full installation. Downgrade
+requires a database with no shared installations so stored grants are preserved.
+
 Legacy Retail character rows, rank observations, and officer notes remain in
 their existing pipeline. Public-note imports use the guild scope and exact
 character GUID and only project onto separately verified scoped memberships.
 
-## Schema Overview (current through migration retail_guild_note_scopes)
+## Schema Overview (current through migration shared_guildsync_pairing)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 

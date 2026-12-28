@@ -23,7 +23,6 @@ CLIENT_ADDONS = {"forever": NOTES_ADDON, "retail": "GuildSyncRetail"}
 TASK = "PATT Forever Roster Export"
 ADDON_FILES = ("Config.lua", "ForeverRosterExport.lua", "ForeverRosterExport.toc")
 NOTES_ADDON_FILES = ("GuildSyncForever.lua", "GuildSyncForever.toc")
-DEFAULT_GUILD = "Pull All The Things"
 
 TASK_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -301,22 +300,14 @@ def notes_files(client):
     return f"{name}.lua", f"{name}.toc"
 
 
-def install(root, settings, executable, *, configure=task_action):
-    existing_path = root / "settings.json"
-    existing = (
-        json.loads(existing_path.read_text(encoding="utf-8"))
-        if existing_path.exists()
-        else {}
-    )
-    profiles = profiles_from(existing)
-    client = settings.get("client", "forever")
-    old = profiles.get(client)
+def plan_client(client, settings, old, root, shared_device=None):
     if old and old["game"] != settings["game"]:
         raise ValueError(
             "Remove the previous setup before choosing a different folder for this WoW client."
         )
     if (
         client == "forever"
+        and not shared_device
         and old
         and (root / "forever-roster-latest.json").exists()
         and any(old.get(key) != settings[key] for key in ("guild", "region", "ruleset"))
@@ -325,9 +316,6 @@ def install(root, settings, executable, *, configure=task_action):
             "Move the existing JSON to a safe location before changing its guild or game scope."
         )
 
-    app = executable.read_bytes()
-    app_hash = hashlib.sha256(app).hexdigest()
-    installed = root / "bin" / f"ForeverRosterExport-{app_hash[:16]}.exe"
     addons = game_folder(settings["game"], client) / "Interface" / "AddOns"
     folders = []
     files = {}
@@ -349,10 +337,15 @@ def install(root, settings, executable, *, configure=task_action):
     notes_hashes = (old or {}).get("notes_addon_hashes", {})
     profile = settings.get("upload_profile")
     device = settings.get("upload_device")
-    if client == "retail" and not device:
+    if client == "retail" and not (device or shared_device):
         raise ValueError("Enter a Retail guild pairing code in Setup.")
-    if device or profile:
-        if device:
+    if shared_device or device or profile:
+        if shared_device:
+            if not watch_forever_notes.load_shared_device(shared_device, client):
+                raise ValueError(
+                    f"The pairing does not include a {client.title()} guild."
+                )
+        elif device:
             if device.get("game", "forever") != client:
                 raise ValueError("This pairing code belongs to the other WoW client.")
             watch_forever_notes.load_device(device)
@@ -375,14 +368,56 @@ def install(root, settings, executable, *, configure=task_action):
             files[notes_addon / name] = content
             notes_hashes[name] = hashlib.sha256(content).hexdigest()
 
+    return (
+        folders,
+        files,
+        dict(settings, addon_hashes=hashes, notes_addon_hashes=notes_hashes),
+    )
+
+
+def install(root, settings, executable, *, configure=task_action):
+    existing_path = root / "settings.json"
+    existing = (
+        json.loads(existing_path.read_text(encoding="utf-8"))
+        if existing_path.exists()
+        else {}
+    )
+    profiles = profiles_from(existing)
+    shared_device = settings.get("device")
+    additions = (
+        settings["profiles"]
+        if shared_device
+        else {settings.get("client", "forever"): settings}
+    )
+    receipt = {"profiles": profiles}
+    if "device" in existing:
+        receipt.update(device=existing["device"], account=existing["account"])
+    if shared_device:
+        receipt.update(device=shared_device, account=settings["account"])
+        if any(
+            p.get("shared") and client not in additions
+            for client, p in profiles.items()
+        ):
+            raise ValueError(
+                "Remove the previous setup before removing a configured WoW folder."
+            )
+    folders = []
+    files = {}
+    for client, setup in additions.items():
+        addon_folders, addon_files, profile = plan_client(
+            client, setup, profiles.get(client), root, shared_device
+        )
+        folders.extend(addon_folders)
+        files.update(addon_files)
+        profiles[client] = profile
+    app = executable.read_bytes()
+    app_hash = hashlib.sha256(app).hexdigest()
+    installed = root / "bin" / f"ForeverRosterExport-{app_hash[:16]}.exe"
     if not installed.exists():
         files[installed] = app
     elif hashlib.sha256(installed.read_bytes()).hexdigest() != app_hash:
         raise OSError("The installed executable differs from the setup package.")
-    profiles[client] = dict(
-        settings, addon_hashes=hashes, notes_addon_hashes=notes_hashes
-    )
-    receipt = {"profiles": profiles, "executable": installed.name}
+    receipt["executable"] = installed.name
     files[existing_path] = json.dumps(receipt, indent=2).encode("utf-8")
     changed = {}
     backups = []
@@ -448,25 +483,39 @@ def remove(root, *, configure=task_action):
                 and path.resolve() != Path(sys.executable).resolve()
             ):
                 path.unlink()
-    for settings in profiles.values():
-        if device := settings.get("upload_device"):
-            forever_pairing.delete_secret(
-                forever_pairing.device_target(device["url"], device["installation_id"])
-            )
+    devices = [
+        saved.get("device"),
+        *(p.get("upload_device") for p in profiles.values()),
+    ]
+    targets = {
+        forever_pairing.device_target(d["url"], d["installation_id"])
+        for d in devices
+        if d
+    }
+    for target in targets:
+        forever_pairing.delete_secret(target)
     config.unlink()
 
 
 def watch_installed(config):
-    profiles = profiles_from(json.loads(config.read_text(encoding="utf-8")))
+    saved = json.loads(config.read_text(encoding="utf-8"))
+    profiles = profiles_from(saved)
     if not profiles:
         raise ValueError("Run Setup to install GuildSync.")
     primary = "forever" if "forever" in profiles else "retail"
+
+    def run(client, settings):
+        if settings.get("shared"):
+            watch_shared_profile(
+                config, client, settings, saved["account"], saved["device"]
+            )
+        else:
+            watch_profile(config, client, settings)
+
     for client, settings in profiles.items():
         if client != primary:
-            Thread(
-                target=watch_profile, args=(config, client, settings), daemon=True
-            ).start()
-    watch_profile(config, primary, profiles[primary])
+            Thread(target=run, args=(client, settings), daemon=True).start()
+    run(primary, profiles[primary])
 
 
 def receipt_filename(client):
@@ -529,46 +578,121 @@ def watch_profile(config, client, settings):
     )
 
 
+def account_name(value):
+    name = value.strip()
+    if (
+        not name
+        or len(name) > 128
+        or name in (".", "..")
+        or any(c in name for c in '<>:"/\\|?*')
+        or any(ord(c) < 32 for c in name)
+        or name.endswith(".")
+    ):
+        raise ValueError("Choose or enter the WoW account folder name.")
+    return name
+
+
+def shared_settings(paths, name, device):
+    name = account_name(name)
+    authorized = {guild["game"] for guild in device["guilds"]}
+    profiles = {
+        client: {"game": str(game_folder(path, client)), "shared": True}
+        for client, path in paths.items()
+        if path and client in authorized
+    }
+    if not profiles:
+        raise ValueError(
+            "Choose the installation folder for at least one game in the pairing."
+        )
+    return {"account": name, "device": device, "profiles": profiles}
+
+
+def watch_shared_profile(config, client, settings, name, device):
+    game = Path(settings["game"])
+    name = account_name(name)
+    while True:
+        account = next(
+            (
+                path
+                for path in accounts(game)
+                if path.name.casefold() == name.casefold()
+            ),
+            None,
+        )
+        if account is not None:
+            break
+        time.sleep(2)
+    saved = account / "SavedVariables"
+    connections = watch_forever_notes.load_shared_device(device, client)
+    if not connections:
+        raise ValueError(f"No authorized {client.title()} guilds. Run Setup again.")
+    args = (
+        saved / notes_files(client)[0],
+        config.parent / receipt_filename(client),
+        connections,
+    )
+    if client == "retail":
+        watch_forever_notes.watch_shared(*args)
+        return
+    Thread(target=watch_forever_notes.watch_shared, args=args, daemon=True).start()
+    for index, connection in enumerate(connections):
+        guild = connection.scope
+        filename = (
+            "forever-roster-latest.json"
+            if len(connections) == 1
+            else ("forever-roster-" + guild["scope_key"] + ".json")
+        )
+        argv = [
+            str(saved / f"{ADDON}.lua"),
+            str(config.parent / filename),
+            "--guild",
+            guild["guild_name"],
+            "--region",
+            guild["region"],
+            "--ruleset",
+            guild["ruleset"],
+        ]
+        if index == len(connections) - 1:
+            watch_forever_roster.main(argv)
+        else:
+            Thread(target=watch_forever_roster.main, args=(argv,), daemon=True).start()
+
+
 def setup_window():
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
 
     base = app_directory()
     receipt = base / "settings.json"
-    profiles = (
-        profiles_from(json.loads(receipt.read_text(encoding="utf-8")))
-        if receipt.exists()
-        else {}
+    saved = json.loads(receipt.read_text(encoding="utf-8")) if receipt.exists() else {}
+    profiles = profiles_from(saved)
+    environments = {
+        name: host
+        for name, host in forever_pairing.UPLOAD_HOSTS.items()
+        if name != forever_pairing.SITE_PASSWORD_ENVIRONMENT
+    }
+    saved_device = saved.get("device", {})
+    default_env = next(
+        (
+            name
+            for name, host in environments.items()
+            if saved_device.get("url") == f"https://{host}{forever_pairing.UPLOAD_PATH}"
+        ),
+        "Production",
     )
-    detected = {client: detected_game(client) for client in CLIENT_ADDONS}
-    default_client = (
-        "retail"
-        if (
-            "forever" not in profiles
-            and (
-                "retail" in profiles
-                or detected["forever"] is None
-                and detected["retail"]
-            )
-        )
-        else "forever"
-    )
+
     window = tk.Tk()
     window.title(APP + " Setup")
     window.resizable(False, False)
     panel = ttk.Frame(window, padding=20)
     panel.grid()
     panel.columnconfigure(1, weight=1)
-    client_name = tk.StringVar(value=default_client.title())
-    game = tk.StringVar()
-    account = tk.StringVar()
-    guild = tk.StringVar()
-    region = tk.StringVar()
-    ruleset = tk.StringVar()
-    environment = tk.StringVar(value="Production")
+    environment = tk.StringVar(value=default_env)
     pairing_code = tk.StringVar()
-    gateway_user = tk.StringVar()
-    gateway_password = tk.StringVar()
+    account = tk.StringVar()
+    paths = {}
+    device = None
+    loaded_for = None
 
     ttk.Label(panel, text=APP, font=("Segoe UI", 16, "bold")).grid(
         row=0, columnspan=3, sticky="w", pady=(0, 14)
@@ -579,168 +703,131 @@ def setup_window():
             row=row, column=0, sticky="w", padx=(0, 12), pady=5
         )
 
-    def combo(text, row, value, values):
-        label(text, row)
-        widget = ttk.Combobox(
-            panel, textvariable=value, values=values, state="readonly"
-        )
-        widget.grid(row=row, column=1, sticky="ew")
-        return widget
+    label("Website environment", 1)
+    ttk.Combobox(
+        panel, textvariable=environment, values=tuple(environments), state="readonly"
+    ).grid(row=1, column=1, sticky="ew")
+    label("Pairing code", 2)
+    ttk.Entry(panel, textvariable=pairing_code, show="•", width=48).grid(
+        row=2, column=1, sticky="ew"
+    )
 
-    combo("WoW version", 1, client_name, ("Forever", "Retail"))
-    label("WoW folder", 2)
-    ttk.Entry(panel, textvariable=game, width=48).grid(row=2, column=1, sticky="ew")
-    choices = combo("WoW account", 3, account, ())
+    label("Guilds from Player Manager", 3)
+    guild_list = tk.Listbox(panel, height=5, width=52, exportselection=False)
+    guild_list.grid(row=3, column=1, sticky="ew", pady=(6, 6))
+    scrollbar = ttk.Scrollbar(panel, orient="vertical", command=guild_list.yview)
+    scrollbar.grid(row=3, column=2, sticky="nsw", pady=(6, 6))
+    guild_list.configure(yscrollcommand=scrollbar.set)
+    guild_list.insert(tk.END, "Load guilds using your pairing code.")
 
-    def refresh(preferred=None):
-        try:
-            available = (
-                accounts(game_folder(game.get(), client_name.get().lower()))
-                if game.get()
-                else []
-            )
-        except (OSError, ValueError):
-            available = []
-        names = [path.name for path in available]
-        choices["values"] = names or ["Detect after first login"]
-        preferred_name = Path(preferred).name if preferred else None
-        account.set(
-            preferred_name
-            if preferred_name in names
-            else (choices["values"][0] if len(names) <= 1 else "")
-        )
-
-    def browse():
+    def browse(client):
         selected = filedialog.askdirectory(
-            title="Choose the World of Warcraft folder", parent=window
+            title=f"Choose the {client.title()} or World of Warcraft folder",
+            parent=window,
         )
         if selected:
-            game.set(selected)
-            refresh()
+            paths[client].set(selected)
+            refresh_accounts()
 
-    ttk.Button(panel, text="Browse…", command=browse).grid(row=2, column=2, padx=(8, 0))
-    label("Guild name", 4)
-    ttk.Entry(panel, textvariable=guild).grid(row=4, column=1, sticky="ew")
-    combo("Region", 5, region, watch_forever_roster._REGIONS)
-    ruleset_field = combo("Ruleset", 6, ruleset, watch_forever_roster._RULESETS)
-    combo("Website environment", 7, environment, tuple(forever_pairing.UPLOAD_HOSTS))
-
-    label("Pairing code", 8)
-    ttk.Entry(panel, textvariable=pairing_code, show="•").grid(
-        row=8, column=1, sticky="ew"
-    )
-    gateway = ttk.Frame(panel)
-    gateway.grid(row=9, columnspan=3, sticky="ew", pady=(6, 0))
-    ttk.Label(gateway, text="Site username").grid(row=0, column=0, sticky="w")
-    ttk.Entry(gateway, textvariable=gateway_user).grid(row=0, column=1, sticky="ew")
-    ttk.Label(gateway, text="Site password").grid(row=1, column=0, sticky="w")
-    ttk.Entry(gateway, textvariable=gateway_password, show="•").grid(
-        row=1, column=1, sticky="ew"
-    )
-    gateway.columnconfigure(1, weight=1)
-
-    def show_gateway(*_args):
-        if environment.get() == forever_pairing.SITE_PASSWORD_ENVIRONMENT:
-            gateway.grid()
-        else:
-            gateway.grid_remove()
-
-    def load_selected(*_args):
-        client = client_name.get().lower()
-        saved = profiles.get(client, {})
-        game.set(saved.get("game") or str(detected[client] or ""))
-        guild.set(saved.get("guild", DEFAULT_GUILD))
-        region.set(saved.get("region", "us"))
-        if client == "retail":
-            ruleset_field["values"] = ("live",)
-            ruleset_field["state"] = "disabled"
-            ruleset.set("live")
-        else:
-            ruleset_field["values"] = watch_forever_roster._RULESETS
-            ruleset_field["state"] = "readonly"
-            ruleset.set(saved.get("ruleset", "normal"))
-        saved_url = saved.get("upload_device", {}).get("url")
-        environment.set(
-            next(
-                (
-                    name
-                    for name, host in forever_pairing.UPLOAD_HOSTS.items()
-                    if saved_url == f"https://{host}{forever_pairing.UPLOAD_PATH}"
-                ),
-                "Production",
-            )
+    for row, client in enumerate(("retail", "forever"), start=4):
+        initial = profiles.get(client, {}).get("game") or detected_game(client)
+        paths[client] = tk.StringVar(value=str(initial or ""))
+        label(f"{client.title()} folder", row)
+        field = ttk.Entry(panel, textvariable=paths[client])
+        field.grid(row=row, column=1, sticky="ew")
+        field.bind("<FocusOut>", lambda _event: refresh_accounts())
+        ttk.Button(panel, text="Browse…", command=lambda c=client: browse(c)).grid(
+            row=row, column=2, padx=(8, 0)
         )
-        pairing_code.set("")
-        gateway_user.set("")
-        gateway_password.set("")
-        show_gateway()
-        refresh(saved.get("account"))
 
-    environment.trace_add("write", show_gateway)
-    client_name.trace_add("write", load_selected)
-    load_selected()
+    label("WoW account", 6)
+    choices = ttk.Combobox(panel, textvariable=account)
+    choices.grid(row=6, column=1, sticky="ew")
+
+    def refresh_accounts():
+        by_game = []
+        for client, path in paths.items():
+            if not path.get().strip():
+                continue
+            try:
+                found = {
+                    p.name.casefold(): p.name
+                    for p in accounts(game_folder(path.get().strip(), client))
+                }
+            except (OSError, ValueError):
+                continue
+            if found:
+                by_game.append(found)
+        names = {key: label for found in by_game for key, label in found.items()}
+        choices["values"] = sorted(names.values())
+        if not account.get() and by_game:
+            shared = set(by_game[0]).intersection(*by_game[1:])
+            if len(shared) == 1:
+                account.set(names[shared.pop()])
+
+    if saved.get("account"):
+        account.set(saved["account"])
+    else:
+        old_accounts = {
+            Path(p["account"]).name for p in profiles.values() if p.get("account")
+        }
+        if len(old_accounts) == 1:
+            account.set(old_accounts.pop())
+    refresh_accounts()
+
+    def load_guilds():
+        nonlocal device, loaded_for
+        selection = environment.get(), pairing_code.get().strip()
+        if loaded_for == selection and device:
+            return device
+        url = f"https://{environments[selection[0]]}{forever_pairing.UPLOAD_PATH}"
+        if selection[1]:
+            configuration = forever_pairing.pair_guilds(*selection)
+        elif saved_device.get("url") == url:
+            configuration = forever_pairing.refresh_guilds(saved_device)
+        else:
+            raise ValueError("Enter the pairing code from Player Manager.")
+        device, loaded_for = configuration, selection
+        guild_list.delete(0, tk.END)
+        for guild in device["guilds"]:
+            location = (
+                guild["realm_slug"] if guild["game"] == "retail" else guild["ruleset"]
+            )
+            guild_list.insert(
+                tk.END,
+                f"{guild['game'].title()} | {guild['guild_name']} | {guild['region'].upper()} / {location}",
+            )
+        return device
+
+    def show_guilds():
+        try:
+            load_guilds()
+        except (OSError, ValueError) as exc:
+            guild_list.delete(0, tk.END)
+            messagebox.showerror(APP, str(exc), parent=window)
+
+    ttk.Button(panel, text="Load guilds", command=show_guilds).grid(
+        row=2, column=2, padx=(8, 0)
+    )
 
     def finish():
         try:
             if not getattr(sys, "frozen", False):
                 raise ValueError("Run the bundled Windows setup executable.")
-            client = client_name.get().lower()
-            saved = profiles.get(client, {})
-            folder = game_folder(game.get(), client)
-            available = accounts(folder)
-            chosen = next(
-                (path for path in available if path.name == account.get()), None
+            setup = shared_settings(
+                {client: field.get().strip() for client, field in paths.items()},
+                account.get(),
+                load_guilds(),
             )
-            if len(available) > 1 and chosen is None:
-                refresh()
-                raise ValueError("Choose the WoW account that belongs to your guild.")
-            chosen = chosen or (available[0] if len(available) == 1 else None)
-            setup = settings_for(
-                folder, chosen, guild.get(), region.get(), ruleset.get(), client=client
-            )
-            if pairing_code.get().strip():
-                auth = None
-                if environment.get() == forever_pairing.SITE_PASSWORD_ENVIRONMENT:
-                    if not gateway_user.get() or not gateway_password.get():
-                        raise ValueError(
-                            "Enter both sign-in fields for the protected website."
-                        )
-                    auth = (gateway_user.get(), gateway_password.get())
-                setup["upload_device"] = forever_pairing.pair(
-                    environment.get(),
-                    pairing_code.get(),
-                    guild=setup["guild"],
-                    region=setup["region"],
-                    game=client,
-                    auth=auth,
-                )
-            elif saved.get("upload_device"):
-                device = saved["upload_device"]
-                host = forever_pairing.UPLOAD_HOSTS[environment.get()]
-                if (
-                    device["url"] != f"https://{host}{forever_pairing.UPLOAD_PATH}"
-                    or device["guild_name"].casefold() != setup["guild"].casefold()
-                    or device["region"] != setup["region"]
-                ):
-                    raise ValueError(
-                        "Enter a pairing code for the selected guild and environment."
-                    )
-                setup["upload_device"] = device
-            elif saved.get("upload_profile"):
-                setup["upload_profile"] = saved["upload_profile"]
             install(base, setup, Path(sys.executable))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             messagebox.showerror(APP, str(exc), parent=window)
             return
-        if setup.get("upload_device") or setup.get("upload_profile"):
-            result = f"After a reload or logout, check {receipt_filename(client)} for the website receipt."
-        else:
-            result = (
-                "The companion will update the local JSON when you log out normally."
-            )
+        games = " and ".join(client.title() for client in setup["profiles"])
         messagebox.showinfo(
             APP,
-            f"Setup is complete for {client.title()}. Restart WoW once to load the addon. {result}",
+            f"Setup is complete for {games}. Restart each game when ready to load its addon. "
+            "Log in and out to send the first roster.",
             parent=window,
         )
         os.startfile(base)
@@ -762,7 +849,7 @@ def setup_window():
         window.destroy()
 
     buttons = ttk.Frame(panel)
-    buttons.grid(row=10, columnspan=3, sticky="e", pady=(14, 0))
+    buttons.grid(row=7, columnspan=3, sticky="e", pady=(14, 0))
     if receipt.exists():
         ttk.Button(buttons, text="Remove All", command=uninstall).grid(
             row=0, column=0, padx=8

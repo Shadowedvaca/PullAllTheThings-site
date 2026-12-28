@@ -28,7 +28,6 @@ RETAIL_SCOPE = {
 }
 LEGACY_ID = UUID(int=1)
 NEW_ID = UUID(int=2)
-RETAIL_ID = UUID(int=3)
 PLAYERS = [
     {
         "id": 2,
@@ -101,14 +100,15 @@ def configured_uploads(e2e_database, monkeypatch):
             and (scope_key is None or row["scope_key"] == scope_key)
         ]
 
-    async def issue(_pool, scope_key, actor, *, assigned_player_id):
-        assert (actor, assigned_player_id) == (1, 2)
-        scope = {"fixture": SCOPE, "fixture-retail": RETAIL_SCOPE}[scope_key]
-        identifier = RETAIL_ID if scope == RETAIL_SCOPE else NEW_ID
-        device = pool.device(identifier, assigned_player_id, scope=scope)
+    async def issue(_pool, scope_keys, actor, owner):
+        assert (actor, owner) == (1, 2)
+        assert set(scope_keys) == {"fixture", "fixture-retail"}
+        device = pool.device(
+            NEW_ID, owner, scope={"scope_key": None, "scope_keys": scope_keys}
+        )
         pool.devices.append(device)
         pool.event(device, "issued")
-        return f"{identifier.hex}.{'a' * 32}"
+        return f"{NEW_ID.hex}.{'a' * 32}"
 
     async def assign(_pool, identifier, owner, actor):
         assert (identifier, owner, actor) == (LEGACY_ID, 2, 1)
@@ -135,7 +135,7 @@ def configured_uploads(e2e_database, monkeypatch):
 
     monkeypatch.setattr(forever_installations, "installations", installations)
     monkeypatch.setattr(forever_installations, "activity", activity)
-    monkeypatch.setattr(forever_installations, "issue_pairing", issue)
+    monkeypatch.setattr(forever_installations, "issue_shared_pairing", issue)
     monkeypatch.setattr(forever_installations, "assign_installation", assign)
     monkeypatch.setattr(forever_installations, "revoke_installation", revoke)
     monkeypatch.setattr(forever_notes, "guild_observations", observations)
@@ -169,7 +169,7 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
         assert (
             page.request.post(
                 f"{live_test_url}/admin/players/2/guildsync/issue",
-                form={"scope_key": "fixture"},
+                form={"scope_keys": "fixture"},
             ).status
             == 403
         )
@@ -205,25 +205,19 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
     revoke = card.get_by_role("button", name="Revoke Key")
     generate = card.get_by_role("button", name="Generate Key")
     expect(revoke).to_be_visible()
-    # A synced Forever guild consumes only its own slot on the player.
-    expect(card.get_by_label("Guild", exact=True)).to_have_value("fixture-retail")
+    expect(generate).to_have_count(0)
     expect(card.get_by_label("Assign existing key")).to_have_count(0)
     page.on("dialog", lambda dialog: dialog.accept())
-    generate.click()
-    expect(card.get_by_label("Pairing code")).to_have_value(
-        f"{RETAIL_ID.hex}.{'a' * 32}"
-    )
-    expect(revoke).to_have_count(2)
-    expect(generate).to_have_count(0)
-    card.locator(f'[data-device="{RETAIL_ID}"]').click()
-    expect(revoke).to_have_count(1)
-    expect(card.get_by_label("Guild", exact=True)).to_have_value("fixture-retail")
     revoke.click()
 
     expect(generate).to_be_visible()
-    card.get_by_label("Guild", exact=True).select_option("fixture")
+    generate.click()
+    expect(page.locator("#pm-status")).to_have_text("Select at least one guild for this pairing.")
+    card.get_by_role("checkbox", name=re.compile("Forever")).check()
+    card.get_by_role("checkbox", name=re.compile("Retail.*fixture-realm")).check()
     generate.click()
     expect(card.get_by_label("Pairing code")).to_have_value(f"{NEW_ID.hex}.{'a' * 32}")
+    expect(revoke).to_have_count(1)
     expect(card.get_by_text("Code expires")).to_be_visible()
     copy = card.get_by_role("button", name="Copy code")
     page.clock.fast_forward(20 * 60 * 1000)
@@ -231,15 +225,14 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
     expect(page.locator("#pm-status")).to_have_text(
         re.compile("Pairing code copied|Select and copy the pairing code")
     )
-    expect(card.get_by_label("Guild", exact=True)).to_have_value("fixture-retail")
     revoke.click()
     expect(generate).to_be_visible()
     expect(card.get_by_label("Pairing code")).to_have_count(0)
 
     section = page.locator("#guildsync-activity")
-    expect(section.get_by_text("Key generated")).to_have_count(2)
+    expect(section.get_by_text("Key generated")).to_have_count(1)
     expect(section.get_by_text("Key assigned")).to_be_visible()
-    expect(section.get_by_text("Revoked", exact=True)).to_have_count(3)
+    expect(section.get_by_text("Revoked", exact=True)).to_have_count(2)
     section.locator("#guildsync-player-filter").select_option("0")
     expect(section.get_by_text("No activity for these filters.")).to_be_visible()
     section.locator("#guildsync-player-filter").select_option("2")

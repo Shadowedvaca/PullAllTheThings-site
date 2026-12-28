@@ -975,7 +975,7 @@ class ForeverUploadInstallation(Base):
     )
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
-    guild_id: Mapped[int] = mapped_column(ForeignKey("guild_identity.guild_scopes.id"))
+    guild_id: Mapped[Optional[int]] = mapped_column(ForeignKey("guild_identity.guild_scopes.id"))
     label: Mapped[str] = mapped_column(String(80))
     assigned_player_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("guild_identity.players.id", ondelete="SET NULL")
@@ -990,6 +990,22 @@ class ForeverUploadInstallation(Base):
     last_upload_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     window_started_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     window_uploads: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+class GuildSyncInstallationGuild(Base):
+    """One administrator-approved guild for a shared pairing."""
+
+    __tablename__ = "guildsync_installation_guilds"
+    __table_args__ = {"schema": "guild_identity"}
+
+    installation_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True),
+        ForeignKey("guild_identity.forever_upload_installations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.guild_scopes.id"), primary_key=True
+    )
 
 
 class ForeverUploadEvent(Base):

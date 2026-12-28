@@ -11,10 +11,11 @@
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Give each newly generated pairing code 24 hours for first-time use, then issue
   a revocable credential for website uploads.
-- Manage one current upload key per player per guild directly in Player Manager. Generate
-  a pairing code by selecting the guild. Review activity, history, and captured
-  notes below the three columns. The standalone Data Quality uploads page is
-  retired, and existing paired keys are preserved.
+- Give each player one pairing code for the guilds selected in Player Manager.
+  Setup fetches guild names, regions, rulesets and Retail realms from the website.
+  A single WoW account and environment apply to the Retail and Forever folders.
+- Show guild-specific receipts in the existing activity panel. Keep previously
+  paired single-guild devices usable during the upgrade.
 - Provide HTTPS upload gateways with request limits and a dedicated application
   disable switch. The exact Development upload route uses pairing credentials.
   The Development portal retains its existing sign-in.
@@ -31,14 +32,17 @@
 
 - Join both database histories, then add upload installations and their
   receipt attribution, durable guild-wide note observations, player assignment,
-  and installation audit events. Add home-realm identity for paired Retail guilds.
+  and installation audit events. Add home-realm identity for paired Retail guilds
+  and grant one installation access to its selected guilds.
 - Configure the dedicated Nginx endpoint and its HTTPS hostname before
   enabling uploads. See the deployment runbook.
 
 ## Rollback
 
 - Retain the source SavedVariables and local roster export when disabling uploads.
-- Preserve guild note import evidence before any schema downgrade.
+- Preserve guild note import evidence before any schema downgrade. Use the
+  verified rollout backup if database rollback is required after shared keys
+  have been issued. The migration does not discard those grants.
 
 ## Known Limitations
 

@@ -15,6 +15,7 @@ from sv_common.guild_sync.forever_installations import (
     credential_parts,
     pair_installation,
     record_failed_upload,
+    shared_configuration,
 )
 from sv_common.guild_sync.forever_notes import (
     ForeverNoteExport,
@@ -31,6 +32,16 @@ class PairRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["pair"]
     game: Literal["retail", "forever"] = "forever"
+
+
+class SharedPairRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["pair-guilds"]
+
+
+class ConfigurationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["configuration"]
 
 
 async def _require_upload_host(request: Request) -> None:
@@ -52,17 +63,22 @@ async def _require_upload_host(request: Request) -> None:
     PATH, include_in_schema=False, dependencies=[Depends(_require_upload_host)]
 )
 async def forever_upload(
-    payload: ForeverNoteExport | RetailNoteExport | PairRequest,
+    payload: ForeverNoteExport
+    | RetailNoteExport
+    | PairRequest
+    | SharedPairRequest
+    | ConfigurationRequest,
     pool: Annotated[asyncpg.Pool, Depends(get_db_pool)],
     x_api_key: Annotated[str | None, Header()] = None,
     x_pairing_code: Annotated[str | None, Header()] = None,
 ):
     try:
-        if isinstance(payload, PairRequest):
-            scope = await pair_installation(
-                pool, x_pairing_code, x_api_key, game=payload.game
-            )
-            return {"ok": True, "data": scope}
+        if isinstance(payload, (PairRequest, SharedPairRequest)):
+            game = payload.game if isinstance(payload, PairRequest) else None
+            data = await pair_installation(pool, x_pairing_code, x_api_key, game=game)
+            return {"ok": True, "data": data}
+        if isinstance(payload, ConfigurationRequest):
+            return {"ok": True, "data": await shared_configuration(pool, x_api_key)}
         result = await apply_guild_notes(pool, payload, x_api_key, installed=True)
     except PermissionError as exc:
         await record_failed_upload(pool, x_api_key, status=401)

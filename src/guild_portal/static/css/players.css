@@ -997,6 +997,18 @@
     min-width: 0;
     width: 100%;
 }
+.pm-guildsync-form fieldset {
+    display: grid;
+    gap: 0.3rem;
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+.pm-guildsync-form legend {
+    color: var(--color-text-muted);
+    font-size: 0.78rem;
+    margin-bottom: 0.3rem;
+}
 .pm-guildsync-form .btn { justify-self: start; }
 .pm-guildsync-activity { margin-top: 1rem; }
 .pm-guildsync-activity .pm-pane__header .btn { margin-left: auto; }

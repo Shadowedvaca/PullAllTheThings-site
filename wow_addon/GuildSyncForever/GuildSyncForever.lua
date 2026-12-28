@@ -121,7 +121,7 @@ local function export(ticket, source)
         capturedGuild = ticket.guildIdentity
     end
     local exportTime = type(GetServerTime) == "function" and GetServerTime() or time()
-    _G[database].lastExport = {
+    local snapshot = {
         version = 2,
         game = game,
         guildName = ticket.guildName,
@@ -131,6 +131,21 @@ local function export(ticket, source)
         rosterSource = source,
         notes = notes,
     }
+    local db = _G[database]
+    db.lastExport = snapshot
+    if not ticket.onlySelf then
+        db.exportsByGuild = db.exportsByGuild or {}
+        for index, saved in ipairs(db.exportsByGuild) do
+            if guildIdentity(saved.guildName, saved.guildRealm, saved.region) == ticket.guildIdentity then
+                table.remove(db.exportsByGuild, index)
+                break
+            end
+        end
+        table.insert(db.exportsByGuild, snapshot)
+        if #db.exportsByGuild > 25 then
+            table.remove(db.exportsByGuild, 1)
+        end
+    end
     if not ticket.automatic or not announced then
         say(string.format("Exported %d public notes from %s. Reload or log out to save.", #notes, source))
         announced = true

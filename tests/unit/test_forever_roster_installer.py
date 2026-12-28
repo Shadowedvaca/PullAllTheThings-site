@@ -260,14 +260,25 @@ def test_watcher_detects_account_when_created(client, tmp_path, monkeypatch):
     ]
 
 
-def test_setup_prefills_the_guild_and_installs_the_detected_account(
+def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
     client, tmp_path, monkeypatch
 ):
     import sys
     from types import ModuleType, SimpleNamespace
 
     game, account = client
+    retail = game.parent / "_retail_"
+    retail.mkdir()
+    (retail / "Wow.exe").touch()
+    (retail / "WTF" / "Account" / account.name / "SavedVariables").mkdir(parents=True)
+    guilds = [
+        dict(game="forever", guild_name="Website Forever Guild", region="us",
+             ruleset="pve", scope_key="forever-guild", realm_slug=None),
+        dict(game="retail", guild_name="Website Retail Guild", region="us",
+             ruleset="live", scope_key="retail-guild", realm_slug="senjin"),
+    ]
     commands = {}
+    displayed_guilds = []
     dialogs = []
     requested = []
 
@@ -287,8 +298,12 @@ def test_setup_prefills_the_guild_and_installs_the_detected_account(
     class Widget:
         def __init__(self, *args, **options):
             self.options = options
-            if "command" in options:
+            if "command" in options and "text" in options:
                 commands[options["text"]] = options["command"]
+            if "show" in options:
+                options["textvariable"].set("issued-code")
+            if "Development" in options.get("values", ()):
+                options["textvariable"].set("Development")
 
         def grid(self, **options):
             return None
@@ -304,6 +319,24 @@ def test_setup_prefills_the_guild_and_installs_the_detected_account(
 
         def __getitem__(self, key):
             return self.options[key]
+
+        def bind(self, *_args):
+            pass
+
+        def configure(self, **_options):
+            pass
+
+        def yview(self):
+            pass
+
+        def set(self):
+            pass
+
+        def insert(self, _index, value):
+            displayed_guilds.append(value)
+
+        def delete(self, *_args):
+            displayed_guilds.clear()
 
     class Window:
         def title(self, value):
@@ -321,8 +354,10 @@ def test_setup_prefills_the_guild_and_installs_the_detected_account(
     tkinter = ModuleType("tkinter")
     tkinter.Tk = Window
     tkinter.StringVar = Value
+    tkinter.Listbox = Widget
+    tkinter.END = "end"
     tkinter.ttk = SimpleNamespace(
-        **{name: Widget for name in ("Frame", "Label", "Entry", "Combobox", "Button")}
+        **{name: Widget for name in ("Frame", "Label", "Entry", "Combobox", "Button", "Scrollbar")}
     )
     tkinter.filedialog = SimpleNamespace(askdirectory=lambda **options: "")
     tkinter.messagebox = SimpleNamespace(
@@ -333,17 +368,27 @@ def test_setup_prefills_the_guild_and_installs_the_detected_account(
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(setup, "app_directory", lambda: tmp_path / "Desktop App")
     monkeypatch.setattr(
-        setup, "detected_game", lambda client: game if client == "forever" else None
+        setup, "detected_game", lambda client: game if client == "forever" else retail
     )
     monkeypatch.setattr(setup.os, "startfile", lambda path: None, raising=False)
     monkeypatch.setattr(
         setup, "install", lambda root, settings, exe: requested.append(settings)
     )
+    def pair(environment, code):
+        assert (environment, code) == ("Development", "issued-code")
+        return {"guilds": guilds, "url": "https://dev.pullallthethings.com/api/guild-sync/forever-upload"}
+
+    monkeypatch.setattr(setup.forever_pairing, "pair_guilds", pair)
     setup.setup_window()
     assert len(requested) == 1
-    assert requested[0]["account"] == str(account)
-    assert requested[0]["guild"] == "Pull All The Things"
-    assert "Restart WoW once" in dialogs[0]
+    assert requested[0]["account"] == account.name
+    assert requested[0]["profiles"] == {
+        "retail": {"game": str(retail), "shared": True},
+        "forever": {"game": str(game), "shared": True},
+    }
+    assert requested[0]["device"]["guilds"] == guilds
+    assert "Retail | Website Retail Guild | US / senjin" in displayed_guilds
+    assert "Setup is complete for Retail and Forever" in dialogs[0]
 
 
 def test_task_action_uses_the_current_user_scope_and_reports_conflict(

@@ -91,3 +91,49 @@ def test_upload_profile_rejects_nonlocal_plain_http(tmp_path):
     )
     with pytest.raises(ValueError, match="HTTPS"):
         watcher.load_connection(profile, region="us")
+
+
+def test_shared_watcher_matches_retail_realm_and_continues_after_one_failed_upload(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / "GuildSyncRetail.lua"
+    template = (
+        '{version=2,game="retail",guildName="Same Name",guildRealm="%s",region="us",'
+        'exportTime=1796845713,rosterSource="roster_update",'
+        'notes={{characterKey="Player-123-ABC",publicNote="fixture note"}}}'
+    )
+    source.write_text(
+        "GuildSyncRetailDB = {exportsByGuild={" +
+        ",".join(template % realm for realm in ("Sen'jin", "Thrall", "Other")) +
+        "}}", encoding="utf-8",
+    )
+    receipt = tmp_path / "retail-last-upload.json"
+    connections = [
+        watcher.NotesConnection(
+            "http://127.0.0.1/api",
+            dict(scope_key=realm, guild_name="Same Name", game="retail",
+                 region="us", ruleset="live", realm_slug=realm),
+            "one-synthetic-key",
+        )
+        for realm in ("senjin", "thrall")
+    ]
+    calls = []
+
+    def upload(export, connection):
+        payload = watcher.forever_payload(export, connection.scope)
+        calls.append(payload["guild_realm_slug"])
+        if calls == ["senjin"]:
+            raise watcher.UploadRejected("HTTP 503")
+        return dict(id=len(calls), updated=1, unmatched=0, scope_key=payload["scope_key"])
+
+    monkeypatch.setattr(watcher, "upload_snapshot", upload)
+    stamp = watcher.file_stamp(source)
+    completed = {}
+    args = (source, receipt, connections, stamp, completed)
+    with pytest.raises(watcher.UploadRejected):
+        watcher.process_shared_notes(*args)
+    assert json.loads(receipt.read_text(encoding="utf-8"))["scope_key"] == "thrall"
+    assert watcher.process_shared_notes(*args)
+    assert watcher.process_shared_notes(*args)
+    assert calls == ["senjin", "thrall", "senjin"]
+    assert json.loads(receipt.read_text(encoding="utf-8"))["scope_key"] == "senjin"

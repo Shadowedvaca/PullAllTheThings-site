@@ -63,6 +63,81 @@ def delete_secret(target: str):
         ) from exc
 
 
+def _configuration_response(url, key, action, *, code=None, post=httpx.post):
+    headers = {"X-API-Key": key}
+    if code is not None:
+        headers["X-Pairing-Code"] = code
+    try:
+        response = post(
+            url,
+            json={"action": action},
+            headers=headers,
+            follow_redirects=False,
+            verify=ssl.create_default_context(),
+            timeout=15,
+        )
+    except httpx.HTTPError as exc:
+        raise ValueError("Could not reach the website. Retry Setup.") from exc
+    if response.status_code != 200:
+        raise ValueError(
+            f"The website rejected GuildSync setup (HTTP {response.status_code}). Check the environment and pairing code."
+        )
+    try:
+        guilds = response.json()["data"]["guilds"]
+        if not isinstance(guilds, list) or not 1 <= len(guilds) <= 25:
+            raise ValueError
+        for guild in guilds:
+            if guild["game"] not in ("forever", "retail"):
+                raise ValueError
+            for field in ("scope_key", "guild_name", "region", "ruleset"):
+                if not isinstance(guild[field], str) or not guild[field].strip():
+                    raise ValueError
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", guild["scope_key"]):
+                raise ValueError
+            if guild["game"] == "retail" and not re.fullmatch(
+                r"[a-z0-9][a-z0-9-]{0,63}", guild["realm_slug"] or ""
+            ):
+                raise ValueError
+        if len({g["scope_key"] for g in guilds}) != len(guilds):
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "The website returned an invalid guild configuration."
+        ) from exc
+    return guilds
+
+
+def pair_guilds(environment, code, *, vault=None, post=httpx.post):
+    code = code.strip()
+    match = _CODE.fullmatch(code)
+    if match is None:
+        raise ValueError("Paste a valid pairing code from Player Manager.")
+    installation_id = match[1]
+    url = f"https://{UPLOAD_HOSTS[environment]}{UPLOAD_PATH}"
+    target = device_target(url, installation_id)
+    existing = read_secret(target, vault=vault)
+    key = existing["key"] if existing else f"{installation_id}.{token_urlsafe(32)}"
+    # Keep the same credential for retries if the first response is lost.
+    save_secret(target, {"key": key}, vault=vault)
+    guilds = _configuration_response(url, key, "pair-guilds", code=code, post=post)
+    return {"url": url, "installation_id": installation_id, "guilds": guilds}
+
+
+def refresh_guilds(device, *, vault=None, post=httpx.post):
+    target = device_target(device["url"], device["installation_id"])
+    secret = read_secret(target, vault=vault)
+    if not secret:
+        raise ValueError("Enter a pairing code from Player Manager.")
+    guilds = _configuration_response(
+        device["url"], secret["key"], "configuration", post=post
+    )
+    return {
+        "url": device["url"],
+        "installation_id": device["installation_id"],
+        "guilds": guilds,
+    }
+
+
 def pair(
     environment: str,
     code: str,

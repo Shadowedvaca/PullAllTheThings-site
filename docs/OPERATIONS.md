@@ -184,13 +184,13 @@ Invite codes expire in 7 days. If it expires, click ✉ again.
 
 The Guild Leader opens **Admin → Player Manager**, finds the intended player
 (any guild rank), and expands **Upload Key** on that player's card. Select the
-configured guild and choose **Generate Key**. Share the code privately. A new
-code is valid for 24 hours from issuance and pairs one installation. After the
-first successful pairing, that same installation can retry a lost response for
-up to 15 minutes, within the original deadline. The desktop upload credential
-remains valid until revoked. Each player can have one active key or pending
-pairing code per configured guild. A player who uses both games gets a code
-for each guild and configures both with the same Windows installer.
+configured guilds and choose **Generate Key**. Share the single code
+privately. The code is valid for 24 hours from issuance and pairs one
+installation for the selected guilds. After the first successful pairing,
+that same installation can retry a lost response for up to 15 minutes within
+the original deadline. The credential remains valid until revoked. A player
+can have one current shared key. Both games use the same WoW account folder
+name and website environment, with separate paths to the game clients.
 Use **Revoke Key** on the player card before issuing or assigning a replacement.
 An expired code can be replaced directly. A reinstall under the same Windows
 account can reuse the stored credential. Existing paired
@@ -199,7 +199,9 @@ intended player's card to associate one with that player. The association
 identifies the uploader and the key continues to authorize the entire configured
 guild. Deleting a player revokes their active keys.
 
-Before a guild's first upload, configure its game, region, and ruleset.
+Before a guild's first upload, configure its game, region, and ruleset in the database.
+Setup fetches those details and the associated guild names and realms after
+validating the pairing code.
 Retail guilds also require the actual home realm slug and use the live ruleset. Each paired installation uploads the
 guild's readable public notes. The importer persists every submitted note
 by guild and exact game character ID. Verified memberships remain the
@@ -211,19 +213,19 @@ upload failures. Expand the captured-notes list for each guild to inspect all
 records, including characters without a linked membership.
 The standalone JSON roster is available independently.
 
-For the first end-to-end validation, use an approved fixture on Development or
-Test and an officer's Windows PC that can reach the intended HTTPS endpoint.
-Development Setup needs only the pairing code. Give the Test site credentials
-privately when validating on Test. Pair the [Windows installer](../companion_app/README.md#send-public-guild-notes-to-the-website),
+For the first end-to-end validation, use an approved fixture on Development
+and an officer's Windows PC that can reach the intended HTTPS endpoint.
+In the [Windows installer](../companion_app/README.md#windows-installer),
+select Development and load the configured guilds with one pairing code. Then
 log in with the guild window closed, wait for the automatic roster capture,
 and log out normally. Confirm the import receipt in `last-upload.json` for
 Forever or `retail-last-upload.json` for Retail, and
 compare the received count with the guild observations and the known
 membership's projected note. A receipt reports separately how many of the
 captured characters have yet to be linked. Verify a second device
-continues to work after revoking the first. Check that revoking either game
-leaves the other paired and that the legacy Retail rank and officer-note data
-remain intact.
+continues to work after revoking the first. Confirm the revoked shared key
+loses access to every assigned guild and verify the existing Retail rank and
+officer-note data.
 
 The public route is `POST /api/guild-sync/forever-upload` on
 `uploads.pullallthethings.com`. Pairing and uploading use that one endpoint.

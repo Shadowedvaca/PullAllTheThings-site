@@ -48,7 +48,7 @@ Place the `.bat` file in your startup folder.
 ## Public guild notes
 
 Use the [Windows installer](#windows-installer) to pair a guild member with the
-website. Each pairing is tied to a configured Retail or Forever guild. The
+website. One pairing authorizes the configured Retail and Forever guilds selected in Player Manager. The
 companion uses the existing `/api/guild-sync/forever-upload` path in every
 environment. Production uses the dedicated `uploads.pullallthethings.com`
 hostname. Development pairing uses the upload route on the Development site.
@@ -147,36 +147,30 @@ Officer notes are excluded.
 
 ## Windows installer
 
-Run **ForeverRosterExportSetup.exe**. In GuildSync Setup, choose **Retail** or
-**Forever**, select the WoW folder and account, and choose the environment that
-issued the code. On a PC with both games, run the same Setup again for the
-second game and enter its code. Each WoW client has its own saved configuration,
-and one Windows sign-in task watches both. Setup can discover the installed
-WoW folder, or you can choose it with **Browse**. When several WoW accounts are
-present, choose the one used for that guild.
+Run **GuildSyncSetup.exe** (the build artifact is named
+**ForeverRosterExportSetup.exe**). Setup discovers each game folder and
+prefills the WoW account if it identifies a single account. Use **Browse** to
+correct either path. Setup uses the same account folder name in both clients
+and can install either or both games under one Windows sign-in task.
 
-Setup installs **GuildSync Retail** or **GuildSync Forever** in the selected
-client. Retail Setup uses its own addon folder, so the established Retail
-**GuildSync** addon continues to handle its existing workflow. Forever Setup
-also installs its local roster exporter and reuses existing settings. It writes
-`forever-roster-latest.json` in `%LOCALAPPDATA%\PATT\ForeverRosterExport`. If a
-file or broken link occupies a managed addon folder, Setup backs up that entry
-before installing.
+1. In **Admin → Player Manager**, expand **Upload Key** for the player, check
+   each guild to include, and choose **Generate Key**. Share the code privately.
+2. In Setup, choose the issuing website environment, paste the code, and
+   click **Load guilds** within 24 hours. Setup displays the guild names and
+   identities supplied by the website, including Retail home realm. Confirm the
+   WoW account and game folders and click **Install** once. The public Setup
+   paths for Development and Production use the pairing credential.
+3. Restart each installed WoW client when ready. The addon requests the roster
+   automatically on login and saves observations on logout, game exit, or UI
+   reload. The companion routes each public note capture to the authorized
+   guild by name and verifies Retail home realm and region. The existing
+   Retail rank and officer-note pipeline uses its own addon.
 
-### Send public guild notes to the website
-
-1. In **Admin → Player Manager**, the Guild Leader expands **Upload Key** for
-   the player, selects the correct game and guild, and chooses **Generate Key**.
-   Share that guild's code privately.
-2. In Setup, choose the matching WoW version and environment, paste the code,
-   and click **Install** within 24 hours of issuance. **Development** and
-   **Production** use only the pairing code. **Test** also requires its site
-   username and password.
-3. Restart that WoW client. The addon requests the roster automatically on
-   login and saves observations on logout, game exit or UI reload. The
-   background companion sends readable public guild notes. Retail verifies the
-   guild's home realm and region in addition to its name. Captures use the
-   exact roster character GUID. Officer notes and ranks are outside this upload.
+Forever Setup also installs the local roster exporter. A single configured
+Forever guild writes `forever-roster-latest.json` in
+`%LOCALAPPDATA%\PATT\ForeverRosterExport`. Multiple Forever guilds write one
+`forever-roster-<scope-key>.json` file each. Setup backs up an obstructing file
+or broken link at a managed addon folder before installing.
 
 The uploader validates HTTPS using the operating system's trusted certificate
 authorities and hostname checks. Windows certificate and security updates
@@ -184,7 +178,7 @@ should be current before setup.
 
 Setup stores the installation credential in Windows Credential Manager under
 the Windows account that runs the companion. The same installer can be shared
-with other guild members. Each player can have one current key per guild. For a replacement
+with other guild members. Each player can have one current shared key. Its guild grants come from Player Manager. For a replacement
 installation, revoke the current key from the owner's **Upload Key** panel in
 Player Manager, then generate a new code. Existing
 active unassigned installations can be assigned to a player there.

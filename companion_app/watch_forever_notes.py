@@ -11,6 +11,7 @@ from . import forever_pairing
 from .export_roster_json import write_document
 from .forever_notes_client import (
     forever_payload,
+    matches_guild,
     matching_receipt,
     submit_notes,
     validate_destination,
@@ -45,6 +46,25 @@ def load_device(device: dict) -> NotesConnection:
         raise ValueError("Pair this installation with the website in Setup.")
     auth = tuple(secret["auth"]) if secret.get("auth") else None
     return NotesConnection(url, scope, secret["key"], auth, paired=True)
+
+
+def load_shared_device(device: dict, client: str) -> list[NotesConnection]:
+    url = device["url"]
+    secret = forever_pairing.read_secret(
+        forever_pairing.device_target(url, device["installation_id"])
+    )
+    if not secret:
+        raise ValueError("Pair this installation with the website in Setup.")
+    return [
+        NotesConnection(
+            validate_destination(url, guild["scope_key"]),
+            guild,
+            secret["key"],
+            paired=True,
+        )
+        for guild in device["guilds"]
+        if guild["game"] == client
+    ]
 
 
 def load_connection(path: Path, *, region: str) -> NotesConnection:
@@ -125,26 +145,25 @@ def process_saved_notes(
     return result
 
 
-def watch(source: Path, receipt: Path, connection: NotesConnection):
-    game = connection.scope.get("game", "forever").title()
+def watch_exports(source, game, process):
     last_completed = None
     last_error = None
     delay = 15
     while True:
         try:
             observed = file_stamp(source)
-            if observed != last_completed:
-                result = process_saved_notes(source, receipt, connection, observed)
-                if result is not None:
-                    print(
-                        f"Website import {result['id']} completed. "
-                        f"{result['updated']} updated, {result['unmatched']} unmatched.",
-                        flush=True,
-                    )
-                    last_completed = observed
-                    last_error = None
-                    delay = 15
-        except (OSError, ValueError, TypeError, KeyError, httpx.HTTPError) as exc:
+            if observed != last_completed and process(observed):
+                last_completed = observed
+                last_error = None
+                delay = 15
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            RecursionError,
+            httpx.HTTPError,
+        ) as exc:
             reason = str(exc) if isinstance(exc, UploadRejected) else type(exc).__name__
             if reason != last_error:
                 print(
@@ -155,3 +174,59 @@ def watch(source: Path, receipt: Path, connection: NotesConnection):
             time.sleep(delay)
             delay = min(delay * 2, 300)
         time.sleep(5)
+
+
+def watch(source: Path, receipt: Path, connection: NotesConnection):
+    def process(observed):
+        result = process_saved_notes(source, receipt, connection, observed)
+        if result is None:
+            return False
+        print(
+            f"Website import {result['id']} completed. "
+            f"{result['updated']} updated, {result['unmatched']} unmatched.",
+            flush=True,
+        )
+        return True
+
+    watch_exports(source, connection.scope.get("game", "forever").title(), process)
+
+
+def process_shared_notes(source, receipt, connections, observed, completed):
+    game = connections[0].scope["game"]
+    table = "GuildSyncRetailDB" if game == "retail" else "GuildSyncForeverDB"
+    data = LuaParser.parse_file(source, table_name=table)
+    if file_stamp(source) != observed:
+        return False
+    exports = data.get("exportsByGuild") or []
+    failure = None
+    for connection in connections:
+        scope = connection.scope
+        snapshot = next(
+            (item for item in reversed(exports) if matches_guild(item, scope)), None
+        )
+        if snapshot is None or completed.get(scope["scope_key"]) == snapshot:
+            continue
+        try:
+            result = upload_snapshot(snapshot, connection)
+            write_document(receipt, result, replace=True)
+        except (OSError, ValueError, TypeError, KeyError, httpx.HTTPError) as exc:
+            failure = exc
+        else:
+            completed[scope["scope_key"]] = snapshot
+            print(
+                f"Website import {result['id']} completed for {scope['scope_key']}. "
+                f"{result['updated']} updated, {result['unmatched']} unmatched.",
+                flush=True,
+            )
+    if failure is not None:
+        raise failure
+    return True
+
+
+def watch_shared(source, receipt, connections):
+    completed = {}
+
+    def process(observed):
+        return process_shared_notes(source, receipt, connections, observed, completed)
+
+    watch_exports(source, connections[0].scope["game"].title(), process)

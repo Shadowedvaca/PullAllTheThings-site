@@ -978,3 +978,66 @@ async def test_shared_companion_keeps_retail_and_forever_guilds_isolated(
             "SELECT guild_note,officer_note FROM guild_identity.wow_characters"
         )
     ) == {"guild_note": "legacy Retail note", "officer_note": "legacy officer note"}
+
+
+async def test_one_pairing_returns_and_authorizes_all_selected_guilds(public_site, guild_db):
+    from sv_common.guild_sync.forever_installations import (
+        PlayerAlreadyHasUploadKey,
+        activity,
+        issue_shared_pairing,
+        revoke_installation,
+    )
+    from uuid import UUID
+
+    player = await guild_db.fetchval(
+        "INSERT INTO guild_identity.players(display_name) VALUES ('Shared Account') RETURNING id"
+    )
+    await add_guild(guild_db, "retail-first", "retail", "live", "one", realm_slug="senjin")
+    await add_guild(guild_db, "retail-second", "retail", "live", "two", realm_slug="thrall")
+    await add_guild(guild_db, "retail-unassigned", "retail", "live", "three", realm_slug="area-52")
+    scopes = ["fixture-pve", "retail-first", "retail-second"]
+    with pytest.raises(ValueError, match="cannot be distinguished"):
+        await issue_shared_pairing(guild_db, ["fixture-pve", "fixture-pvp"], player, player)
+    results = await asyncio.gather(
+        issue_shared_pairing(guild_db, scopes, player, player),
+        issue_shared_pairing(guild_db, scopes, player, player),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, PlayerAlreadyHasUploadKey) for r in results) == 1
+    code = next(r for r in results if isinstance(r, str))
+    installation_id = UUID(hex=code.split(".")[0])
+    headers = {"X-API-Key": f"{installation_id.hex}.{'k' * 43}"}
+    client, path = public_site
+
+    setup_request = {"action": "pair-guilds"}
+    assert (await client.post(path, json=setup_request, headers=headers)).status_code == 401
+    config_request = {"action": "configuration"}
+    assert (await client.post(path, json=config_request, headers=headers)).status_code == 401
+    response = await client.post(path, json=setup_request, headers={**headers, "X-Pairing-Code": code})
+    assert response.status_code == 200
+    guilds = {g["scope_key"]: g for g in response.json()["data"]["guilds"]}
+    assert set(guilds) == set(scopes)
+    assert guilds["retail-first"]["realm_slug"] == "senjin"
+    assert guilds["retail-second"]["realm_slug"] == "thrall"
+    assert guilds["fixture-pve"]["ruleset"] == "pve"
+    assert (await client.post(path, json=config_request, headers=headers)).json() == response.json()
+
+    forever = request_body((CHARACTER, "Forever public note"))
+    assert (await client.post(path, json=forever, headers=headers)).status_code == 200
+    retail = request_body(
+        (CHARACTER, "Retail public note"), game="retail", ruleset="live",
+        scope_key="retail-first", guild_realm_slug="senjin",
+    )
+    wrong_realm = {**retail, "guild_realm_slug": "thrall"}
+    assert (await client.post(path, json=wrong_realm, headers=headers)).status_code == 409
+    assert (await client.post(path, json=retail, headers=headers)).status_code == 200
+    second_guild = {**wrong_realm, "scope_key": "retail-second"}
+    assert (await client.post(path, json=second_guild, headers=headers)).status_code == 200
+    outsider = {**retail, "scope_key": "retail-unassigned", "guild_realm_slug": "area-52"}
+    assert (await client.post(path, json=outsider, headers=headers)).status_code == 401
+
+    events = await activity(guild_db, player_id=player)
+    assert {e["scope_key"] for e in events if e["event_type"] == "upload"} == set(scopes)
+    assert await revoke_installation(guild_db, installation_id)
+    for body in (forever, retail, second_guild, config_request):
+        assert (await client.post(path, json=body, headers=headers)).status_code == 401

@@ -26,6 +26,26 @@ def validate_destination(api_url: str, scope_key: str) -> str:
     return address
 
 
+def realm_slug(realm: str) -> str:
+    return re.sub(r"\s+", "-", realm.strip().lower().replace("'", "").replace("’", ""))
+
+
+def matches_guild(export: dict, scope: dict) -> bool:
+    name = export.get("guildName")
+    if not isinstance(name, str) or name.casefold() != scope["guild_name"].casefold():
+        return False
+    if export.get("game") != scope["game"]:
+        return False
+    if scope["game"] == "forever":
+        return True
+    realm = export.get("guildRealm")
+    return (
+        isinstance(realm, str)
+        and realm_slug(realm) == scope["realm_slug"]
+        and export.get("region") == scope["region"]
+    )
+
+
 def forever_payload(export: dict, scope: dict) -> dict:
     """Translate the Forever addon's public-note payload without inventing missing fields."""
     exported_at = export.get("exportTime")
@@ -39,9 +59,7 @@ def forever_payload(export: dict, scope: dict) -> dict:
             raise ValueError(
                 "The Retail export needs its guild realm and matching region."
             )
-        slug = re.sub(
-            r"\s+", "-", realm.strip().lower().replace("'", "").replace("’", "")
-        )
+        slug = realm_slug(realm)
         if slug != scope.get("realm_slug"):
             raise ValueError("The Retail export belongs to a different guild realm.")
         realm_payload["guild_realm_slug"] = slug
