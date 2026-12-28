@@ -631,31 +631,41 @@ def watch_shared_profile(config, client, settings, name, device):
         config.parent / receipt_filename(client),
         connections,
     )
-    if client == "retail":
-        watch_forever_notes.watch_shared(*args)
-        return
-    Thread(target=watch_forever_notes.watch_shared, args=args, daemon=True).start()
-    for index, connection in enumerate(connections):
-        guild = connection.scope
-        filename = (
-            "forever-roster-latest.json"
-            if len(connections) == 1
-            else ("forever-roster-" + guild["scope_key"] + ".json")
-        )
-        argv = [
-            str(saved / f"{ADDON}.lua"),
-            str(config.parent / filename),
-            "--guild",
-            guild["guild_name"],
-            "--region",
-            guild["region"],
-            "--ruleset",
-            guild["ruleset"],
-        ]
-        if index == len(connections) - 1:
-            watch_forever_roster.main(argv)
-        else:
-            Thread(target=watch_forever_roster.main, args=(argv,), daemon=True).start()
+    local_rosters = []
+    if client == "forever":
+        for connection in connections:
+            guild = connection.scope
+            # The site's PvE scope uses the existing local JSON "normal" label.
+            ruleset = "normal" if guild["ruleset"] == "pve" else guild["ruleset"]
+            if (
+                ruleset not in watch_forever_roster._RULESETS
+                or guild["region"] not in watch_forever_roster._REGIONS
+            ):
+                print(
+                    f"Local roster JSON is unavailable for {guild['scope_key']}.",
+                    flush=True,
+                )
+                continue
+            filename = (
+                "forever-roster-latest.json"
+                if len(connections) == 1
+                else ("forever-roster-" + guild["scope_key"] + ".json")
+            )
+            local_rosters.append(
+                [
+                    str(saved / f"{ADDON}.lua"),
+                    str(config.parent / filename),
+                    "--guild",
+                    guild["guild_name"],
+                    "--region",
+                    guild["region"],
+                    "--ruleset",
+                    ruleset,
+                ]
+            )
+    for argv in local_rosters:
+        Thread(target=watch_forever_roster.main, args=(argv,), daemon=True).start()
+    watch_forever_notes.watch_shared(*args)
 
 
 def setup_window():

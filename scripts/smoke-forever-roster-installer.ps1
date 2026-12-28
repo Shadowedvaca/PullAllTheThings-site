@@ -50,7 +50,10 @@ save_secret(device_target(url, device), {"key": device + "." + "a" * 43})
     $watcherReady = $false
     while ([DateTime]::UtcNow -lt $deadline) {
         $watcher.Refresh()
-        if ($watcher.HasExited) { throw 'The bundled companion exited during startup.' }
+        if ($watcher.HasExited) {
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 25 }
+            throw 'The bundled companion exited during startup.'
+        }
         if (Test-Path -LiteralPath $log) {
             $watcherLog = Get-Content -LiteralPath $log -Raw
             $watcherReady = $watcherLog -match 'saved Forever notes export or website receipt \(FileNotFoundError\)' -and
@@ -62,7 +65,7 @@ save_secret(device_target(url, device), {"key": device + "." + "a" * 43})
     if (-not $watcherReady) { throw 'The bundled companion did not start its paired watcher from the Windows vault.' }
     if (-not (Test-Path -LiteralPath $output)) { throw 'The bundled companion did not produce JSON.' }
     $json = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
-    if($json.schema_version -ne 2 -or $json.characters.Count -ne 2 -or $json.snapshot.partial -or
+    if($json.schema_version -ne 2 -or $json.ruleset -ne 'normal' -or $json.characters.Count -ne 2 -or $json.snapshot.partial -or
        @($json.characters | Where-Object {$_.member_note.status -ne 'withheld'}).Count){
         throw 'The bundled companion wrote unexpected JSON.'
     }

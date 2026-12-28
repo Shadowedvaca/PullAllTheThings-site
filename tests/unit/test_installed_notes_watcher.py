@@ -103,16 +103,23 @@ def test_shared_watcher_matches_retail_realm_and_continues_after_one_failed_uplo
         'notes={{characterKey="Player-123-ABC",publicNote="fixture note"}}}'
     )
     source.write_text(
-        "GuildSyncRetailDB = {exportsByGuild={" +
-        ",".join(template % realm for realm in ("Sen'jin", "Thrall", "Other")) +
-        "}}", encoding="utf-8",
+        "GuildSyncRetailDB = {exportsByGuild={"
+        + ",".join(template % realm for realm in ("Sen'jin", "Thrall", "Other"))
+        + "}}",
+        encoding="utf-8",
     )
     receipt = tmp_path / "retail-last-upload.json"
     connections = [
         watcher.NotesConnection(
             "http://127.0.0.1/api",
-            dict(scope_key=realm, guild_name="Same Name", game="retail",
-                 region="us", ruleset="live", realm_slug=realm),
+            dict(
+                scope_key=realm,
+                guild_name="Same Name",
+                game="retail",
+                region="us",
+                ruleset="live",
+                realm_slug=realm,
+            ),
             "one-synthetic-key",
         )
         for realm in ("senjin", "thrall")
@@ -124,7 +131,9 @@ def test_shared_watcher_matches_retail_realm_and_continues_after_one_failed_uplo
         calls.append(payload["guild_realm_slug"])
         if calls == ["senjin"]:
             raise watcher.UploadRejected("HTTP 503")
-        return dict(id=len(calls), updated=1, unmatched=0, scope_key=payload["scope_key"])
+        return dict(
+            id=len(calls), updated=1, unmatched=0, scope_key=payload["scope_key"]
+        )
 
     monkeypatch.setattr(watcher, "upload_snapshot", upload)
     stamp = watcher.file_stamp(source)

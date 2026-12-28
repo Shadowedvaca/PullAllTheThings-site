@@ -212,7 +212,9 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
 
     expect(generate).to_be_visible()
     generate.click()
-    expect(page.locator("#pm-status")).to_have_text("Select at least one guild for this pairing.")
+    expect(page.locator("#pm-status")).to_have_text(
+        "Select at least one guild for this pairing."
+    )
     card.get_by_role("checkbox", name=re.compile("Forever")).check()
     card.get_by_role("checkbox", name=re.compile("Retail.*fixture-realm")).check()
     generate.click()

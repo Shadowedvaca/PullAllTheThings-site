@@ -272,10 +272,22 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
     (retail / "Wow.exe").touch()
     (retail / "WTF" / "Account" / account.name / "SavedVariables").mkdir(parents=True)
     guilds = [
-        dict(game="forever", guild_name="Website Forever Guild", region="us",
-             ruleset="pve", scope_key="forever-guild", realm_slug=None),
-        dict(game="retail", guild_name="Website Retail Guild", region="us",
-             ruleset="live", scope_key="retail-guild", realm_slug="senjin"),
+        dict(
+            game="forever",
+            guild_name="Website Forever Guild",
+            region="us",
+            ruleset="pve",
+            scope_key="forever-guild",
+            realm_slug=None,
+        ),
+        dict(
+            game="retail",
+            guild_name="Website Retail Guild",
+            region="us",
+            ruleset="live",
+            scope_key="retail-guild",
+            realm_slug="senjin",
+        ),
     ]
     commands = {}
     displayed_guilds = []
@@ -357,7 +369,10 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
     tkinter.Listbox = Widget
     tkinter.END = "end"
     tkinter.ttk = SimpleNamespace(
-        **{name: Widget for name in ("Frame", "Label", "Entry", "Combobox", "Button", "Scrollbar")}
+        **{
+            name: Widget
+            for name in ("Frame", "Label", "Entry", "Combobox", "Button", "Scrollbar")
+        }
     )
     tkinter.filedialog = SimpleNamespace(askdirectory=lambda **options: "")
     tkinter.messagebox = SimpleNamespace(
@@ -374,9 +389,13 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
     monkeypatch.setattr(
         setup, "install", lambda root, settings, exe: requested.append(settings)
     )
+
     def pair(environment, code):
         assert (environment, code) == ("Development", "issued-code")
-        return {"guilds": guilds, "url": "https://dev.pullallthethings.com/api/guild-sync/forever-upload"}
+        return {
+            "guilds": guilds,
+            "url": "https://dev.pullallthethings.com/api/guild-sync/forever-upload",
+        }
 
     monkeypatch.setattr(setup.forever_pairing, "pair_guilds", pair)
     setup.setup_window()
@@ -484,3 +503,90 @@ def test_one_installer_keeps_the_legacy_forever_profile_when_adding_retail(
         ("GuildSyncForever.lua", "last-upload.json"),
         ("GuildSyncRetail.lua", "retail-last-upload.json"),
     }
+
+
+def test_shared_install_starts_both_games_and_keeps_pve_as_normal_in_local_json(
+    client, tmp_path, monkeypatch
+):
+    forever, account = client
+    retail = forever.parent / "_retail_"
+    retail.mkdir()
+    (retail / "Wow.exe").touch()
+    (retail / "WTF" / "Account" / account.name / "SavedVariables").mkdir(parents=True)
+    root = tmp_path / "Installer"
+    exe = tmp_path / "Setup.exe"
+    exe.write_bytes(b"synthetic installer")
+    device = {
+        "url": "https://dev.pullallthethings.com/api/guild-sync/forever-upload",
+        "installation_id": "a" * 32,
+        "guilds": [
+            dict(
+                game="forever",
+                guild_name="Example Guild",
+                region="us",
+                ruleset="pve",
+                scope_key="forever-fixture",
+            ),
+            dict(
+                game="retail",
+                guild_name="Example Guild",
+                region="us",
+                ruleset="live",
+                scope_key="retail-fixture",
+                realm_slug="senjin",
+            ),
+        ],
+    }
+    config = setup.shared_settings(
+        {"forever": forever, "retail": retail}, account.name, device
+    )
+    monkeypatch.setattr(
+        setup.forever_pairing, "read_secret", lambda _: {"key": "fixture-key"}
+    )
+    task_actions = []
+    installed = setup.install(
+        root, config, exe, configure=lambda *args: task_actions.append(args)
+    )
+    assert task_actions == [(root, installed)]
+    assert (
+        forever / "Interface" / "AddOns" / "GuildSyncForever" / "GuildSyncForever.toc"
+    ).is_file()
+    assert (
+        retail / "Interface" / "AddOns" / "GuildSyncRetail" / "GuildSyncRetail.toc"
+    ).is_file()
+    config_file = root / "settings.json"
+    persisted = json.loads(config_file.read_text(encoding="utf-8"))
+    assert persisted["account"] == account.name and persisted["device"] == device
+    assert "fixture-key" not in config_file.read_text(encoding="utf-8")
+
+    class InlineThread:
+        def __init__(self, *, target, args, daemon):
+            self.target = target
+            self.args = args
+
+        def start(self):
+            self.target(*self.args)
+
+    observed = {}
+    monkeypatch.setattr(setup, "Thread", InlineThread)
+    monkeypatch.setattr(
+        setup.watch_forever_notes,
+        "watch_shared",
+        lambda source, receipt, connections: observed.update(
+            {source.name: (receipt, connections)}
+        ),
+    )
+    monkeypatch.setattr(
+        setup.watch_forever_roster, "main", lambda argv: observed.update(local=argv)
+    )
+    setup.watch_installed(config_file)
+    for client_name, receipt in (
+        ("Forever", "last-upload.json"),
+        ("Retail", "retail-last-upload.json"),
+    ):
+        actual_receipt, connections = observed[f"GuildSync{client_name}.lua"]
+        assert actual_receipt.name == receipt
+        assert connections[0].api_key == "fixture-key"
+        assert connections[0].scope["game"] == client_name.lower()
+    assert observed["GuildSyncForever.lua"][1][0].scope["ruleset"] == "pve"
+    assert observed["local"][-2:] == ["--ruleset", "normal"]

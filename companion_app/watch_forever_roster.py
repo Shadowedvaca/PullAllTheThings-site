@@ -25,8 +25,11 @@ def build_snapshot(data, *, guild, region, ruleset, include_member_notes=False):
     if isinstance(data, dict):
         exports = data.get("exportsByGuild") or [data.get("lastExport")]
         export = next(
-            (item for item in reversed(exports)
-             if isinstance(item, dict) and item.get("guildName") == guild),
+            (
+                item
+                for item in reversed(exports)
+                if isinstance(item, dict) and item.get("guildName") == guild
+            ),
             data.get("lastExport"),
         )
     if (

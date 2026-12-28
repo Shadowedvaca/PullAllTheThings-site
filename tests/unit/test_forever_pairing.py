@@ -194,10 +194,22 @@ def test_shared_pairing_keeps_one_credential_and_refreshes_assigned_guilds():
     vault = Vault()
     requests = []
     guilds = [
-        dict(scope_key="forever", guild_name="Two Games", game="forever",
-             region="us", ruleset="pve", realm_slug=None),
-        dict(scope_key="retail", guild_name="Two Games", game="retail",
-             region="us", ruleset="live", realm_slug="senjin"),
+        dict(
+            scope_key="forever",
+            guild_name="Two Games",
+            game="forever",
+            region="us",
+            ruleset="pve",
+            realm_slug=None,
+        ),
+        dict(
+            scope_key="retail",
+            guild_name="Two Games",
+            game="retail",
+            region="us",
+            ruleset="live",
+            realm_slug="senjin",
+        ),
     ]
 
     def post(url, **request):
@@ -213,7 +225,11 @@ def test_shared_pairing_keeps_one_credential_and_refreshes_assigned_guilds():
     device = forever_pairing.pair_guilds("Development", code, vault=vault, post=post)
     assert requests[0]["headers"] == requests[1]["headers"]
     assert requests[1]["json"] == {"action": "pair-guilds"}
-    assert device["guilds"] == guilds and set(device) == {"url", "installation_id", "guilds"}
+    assert device["guilds"] == guilds and set(device) == {
+        "url",
+        "installation_id",
+        "guilds",
+    }
     assert forever_pairing.refresh_guilds(device, vault=vault, post=post) == device
     assert requests[2]["json"] == {"action": "configuration"}
     assert requests[2]["headers"] == {"X-API-Key": requests[0]["headers"]["X-API-Key"]}
