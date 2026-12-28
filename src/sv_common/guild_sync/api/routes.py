@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from sv_common.guild_sync.forever_notes import (
     ForeverNoteExport,
     ScopeKey,
-    apply_forever_notes,
+    apply_guild_notes,
     latest_forever_note_import,
 )
 
@@ -211,7 +211,7 @@ async def forever_addon_upload(
     if get_settings().app_env == "production":
         raise HTTPException(404, "Not found")
     try:
-        result = await apply_forever_notes(pool, payload, x_api_key)
+        result = await apply_guild_notes(pool, payload, x_api_key)
     except PermissionError as exc:
         raise HTTPException(401, "Invalid guild upload key") from exc
     except ValueError as exc:

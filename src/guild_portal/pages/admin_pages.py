@@ -663,14 +663,15 @@ async def admin_guildsync_data(
     await _guildsync_admin(request, db)
     scopes = await pool.fetch(
         """
-        SELECT g.scope_key,g.guild_name,g.region,g.ruleset,r.received AS latest_received,
+        SELECT g.scope_key,g.guild_name,g.region,g.ruleset,g.game,g.realm_slug,r.received AS latest_received,
                r.completed_at AS latest_completed
         FROM guild_identity.guild_scopes g
         LEFT JOIN LATERAL (
             SELECT received,completed_at FROM guild_identity.guild_note_imports
             WHERE guild_id=g.id ORDER BY completed_at DESC,id DESC LIMIT 1
         ) r ON true
-        WHERE g.game='forever' ORDER BY g.guild_name,g.region,g.ruleset
+        WHERE g.game='forever' OR (g.game='retail' AND g.realm_slug IS NOT NULL)
+        ORDER BY g.game,g.guild_name,g.region,g.ruleset,g.realm_slug
         """
     )
     return _guildsync_response({

@@ -2,7 +2,7 @@
 
 ## Highlights
 
-- Prepare the scoped upload of readable public guild notes from WoW Forever.
+- Pair Retail and Forever for public guild-note uploads with one Windows installer.
 
 ## Fixes/Changes
 
@@ -11,7 +11,7 @@
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Give each newly generated pairing code 24 hours for first-time use, then issue
   a revocable credential for website uploads.
-- Manage one current upload key per player directly in Player Manager. Generate
+- Manage one current upload key per player per guild directly in Player Manager. Generate
   a pairing code by selecting the guild. Review activity, history, and captured
   notes below the three columns. The standalone Data Quality uploads page is
   retired, and existing paired keys are preserved.
@@ -31,7 +31,7 @@
 
 - Join both database histories, then add upload installations and their
   receipt attribution, durable guild-wide note observations, player assignment,
-  and installation audit events.
+  and installation audit events. Add home-realm identity for paired Retail guilds.
 - Configure the dedicated Nginx endpoint and its HTTPS hostname before
   enabling uploads. See the deployment runbook.
 

@@ -47,11 +47,10 @@ class ForeverGuildNote(BaseModel):
         return note
 
 
-class ForeverNoteExport(BaseModel):
+class GuildNoteExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scope_key: ScopeKey
-    game: Literal["forever"]
     region: ScopePart = Field(max_length=16)
     ruleset: ScopePart
     guild_name: str = Field(min_length=1, max_length=100)
@@ -68,6 +67,15 @@ class ForeverNoteExport(BaseModel):
         return self
 
 
+class ForeverNoteExport(GuildNoteExport):
+    game: Literal["forever"]
+
+
+class RetailNoteExport(GuildNoteExport):
+    game: Literal["retail"]
+    guild_realm_slug: ScopePart
+
+
 async def _authorize(
     conn: asyncpg.Connection, scope_key: str, key: str | None, *, lock: bool = False
 ) -> asyncpg.Record:
@@ -75,7 +83,7 @@ async def _authorize(
         raise PermissionError
     guild = await conn.fetchrow(
         """
-        SELECT id, game, region, ruleset, guild_name, notes_key_digest
+        SELECT id, game, region, ruleset, guild_name, notes_key_digest, realm_slug
         FROM guild_identity.guild_scopes
         WHERE scope_key = $1 AND game = 'forever'
         """
@@ -93,7 +101,7 @@ async def _authorize(
     return guild
 
 
-def _digest(export: ForeverNoteExport) -> str:
+def _digest(export: ForeverNoteExport | RetailNoteExport) -> str:
     body = {
         "capture_contract": "guild-notes-observation-v1",
         "exported_at": export.exported_at.astimezone(UTC).isoformat(),
@@ -103,12 +111,15 @@ def _digest(export: ForeverNoteExport) -> str:
             for note in export.notes
         ),
     }
+    if isinstance(export, RetailNoteExport):
+        body["game"] = export.game
+        body["guild_realm_slug"] = export.guild_realm_slug
     return sha256(json.dumps(body, ensure_ascii=False).encode()).hexdigest()
 
 
-async def apply_forever_notes(
+async def apply_guild_notes(
     pool: asyncpg.Pool,
-    export: ForeverNoteExport,
+    export: ForeverNoteExport | RetailNoteExport,
     key: str | None,
     *,
     installed: bool = False,
@@ -116,9 +127,11 @@ async def apply_forever_notes(
     async with pool.acquire() as conn, conn.transaction():
         if installed:
             installation_id, guild = await authorize_installation(
-                conn, export.scope_key, key
+                conn, export.scope_key, key, game=export.game
             )
         else:
+            if not isinstance(export, ForeverNoteExport):
+                raise PermissionError
             installation_id = None
             guild = await _authorize(conn, export.scope_key, key, lock=True)
         if (guild["region"], guild["ruleset"], guild["guild_name"].casefold()) != (
@@ -127,6 +140,12 @@ async def apply_forever_notes(
             export.guild_name.casefold(),
         ):
             raise ValueError("Export guild scope does not match the configured guild")
+
+        if (
+            isinstance(export, RetailNoteExport)
+            and guild["realm_slug"] != export.guild_realm_slug
+        ):
+            raise ValueError("Export guild realm does not match the configured guild")
 
         digest = _digest(export)
         existing = await conn.fetchrow(
@@ -289,7 +308,7 @@ async def guild_observations(pool: asyncpg.Pool) -> list[asyncpg.Record]:
                COALESCE(o.display_name, c.character_name || '-' || c.realm_name) AS display_name,
                o.public_note, o.exported_at
         FROM guild_identity.guild_note_observations o
-        JOIN guild_identity.guild_scopes g ON g.id = o.guild_id AND g.game = 'forever'
+        JOIN guild_identity.guild_scopes g ON g.id = o.guild_id
         LEFT JOIN guild_identity.scoped_characters c
           ON c.game=g.game AND c.region=g.region AND c.ruleset=g.ruleset
           AND c.source_key=o.character_key

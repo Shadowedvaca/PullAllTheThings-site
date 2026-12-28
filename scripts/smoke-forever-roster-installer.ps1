@@ -14,22 +14,36 @@ $settings = @{game=$game;account=$account;guild='Example Guild';region='us';rule
 $fixture = 'ForeverRosterExportDB = {lastExport = {version=1,guildName="Example Guild",exportTime=1785600000,rosterSource="roster_event",reportedMembers=2,characters={{name="Example One"},{name="Example Two"}}}}'
 [IO.File]::WriteAllText((Join-Path $saved 'ForeverRosterExport.lua'),$fixture)
 $installation = [guid]::NewGuid().ToString('N')
+$retailInstallation = [guid]::NewGuid().ToString('N')
+$retail = Join-Path $scratch 'WoW/_retail_'
+$retailAccount = Join-Path $retail 'WTF/Account/Synthetic Retail'
+[void][IO.Directory]::CreateDirectory((Join-Path $retailAccount 'SavedVariables'))
 $settings.upload_device = @{
     url='https://dev.pullallthethings.com/api/guild-sync/forever-upload'
     installation_id=$installation; scope_key='fixture'; guild_name='Example Guild'; region='us'; ruleset='pve'
 }
-[IO.File]::WriteAllText($config,($settings | ConvertTo-Json -Depth 3 -Compress))
+$settings = @{profiles=@{
+    forever=$settings
+    retail=@{game=$retail;account=$retailAccount;guild='Example Guild';region='us';ruleset='live';upload_device=@{
+        url='https://dev.pullallthethings.com/api/guild-sync/forever-upload'
+        installation_id=$retailInstallation;scope_key='fixture-retail';guild_name='Example Guild'
+        region='us';ruleset='live';game='retail';realm_slug='example-realm'
+    }}
+}}
+[IO.File]::WriteAllText($config,($settings | ConvertTo-Json -Depth 6 -Compress))
 $watcher = $null
 $log = Join-Path $scratch 'watcher.log'
 $env:PATT_SMOKE_UPLOAD_DEVICE = $installation
+$env:PATT_SMOKE_RETAIL_DEVICE = $retailInstallation
 try {
     # Leave the notes file absent so the paired executable never uses the network.
     @'
 import os
 from companion_app.forever_pairing import device_target, save_secret
-device = os.environ["PATT_SMOKE_UPLOAD_DEVICE"]
 url = "https://dev.pullallthethings.com/api/guild-sync/forever-upload"
-save_secret(device_target(url, device), {"key": device + "." + "a" * 43})
+for profile in ("PATT_SMOKE_UPLOAD_DEVICE", "PATT_SMOKE_RETAIL_DEVICE"):
+    device = os.environ[profile]
+    save_secret(device_target(url, device), {"key": device + "." + "a" * 43})
 '@ | python -
     if ($LASTEXITCODE -ne 0) { throw 'The synthetic Windows upload credential could not be saved.' }
     $watcher = Start-Process -FilePath $exe -ArgumentList ('--watch "'+$config+'"') -WorkingDirectory $scratch -WindowStyle Hidden -PassThru
@@ -39,7 +53,9 @@ save_secret(device_target(url, device), {"key": device + "." + "a" * 43})
         $watcher.Refresh()
         if ($watcher.HasExited) { throw 'The bundled companion exited during startup.' }
         if (Test-Path -LiteralPath $log) {
-            $watcherReady = (Get-Content -LiteralPath $log -Raw) -match 'website receipt \(FileNotFoundError\)'
+            $watcherLog = Get-Content -LiteralPath $log -Raw
+            $watcherReady = $watcherLog -match 'saved Forever notes export or website receipt \(FileNotFoundError\)' -and
+                $watcherLog -match 'saved Retail notes export or website receipt \(FileNotFoundError\)'
         }
         if ((Test-Path -LiteralPath $output) -and $watcherReady) { break }
         Start-Sleep -Milliseconds 250
@@ -51,7 +67,7 @@ save_secret(device_target(url, device), {"key": device + "." + "a" * 43})
        @($json.characters | Where-Object {$_.member_note.status -ne 'withheld'}).Count){
         throw 'The bundled companion wrote unexpected JSON.'
     }
-    'The bundled Windows executable loaded a Windows vault credential and converted synthetic SavedVariables to complete JSON.'
+    'The bundled Windows executable started both game upload watchers and converted synthetic Forever SavedVariables to complete JSON.'
 } finally {
     if ($watcher) { $watcher.Refresh() }
     if ($watcher -and -not $watcher.HasExited) {
@@ -64,10 +80,11 @@ save_secret(device_target(url, device), {"key": device + "." + "a" * 43})
 import os
 from companion_app.forever_pairing import delete_secret, device_target
 url = "https://dev.pullallthethings.com/api/guild-sync/forever-upload"
-delete_secret(device_target(url, os.environ["PATT_SMOKE_UPLOAD_DEVICE"]))
+for profile in ("PATT_SMOKE_UPLOAD_DEVICE", "PATT_SMOKE_RETAIL_DEVICE"):
+    delete_secret(device_target(url, os.environ[profile]))
 '@ | python -
     $credentialCleanup = $LASTEXITCODE
-    Remove-Item Env:PATT_SMOKE_UPLOAD_DEVICE -ErrorAction SilentlyContinue
+    Remove-Item Env:PATT_SMOKE_UPLOAD_DEVICE, Env:PATT_SMOKE_RETAIL_DEVICE -ErrorAction SilentlyContinue
     $resolved = (Resolve-Path -LiteralPath $scratch).ProviderPath
     $tempRoot = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).ProviderPath.TrimEnd([char]92)
     if((Split-Path -Parent $resolved) -eq $tempRoot -and (Split-Path -Leaf $resolved).StartsWith('patt-roster-installer-')){

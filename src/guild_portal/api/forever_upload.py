@@ -1,4 +1,4 @@
-"""The one public Forever endpoint accepts pairing and public note uploads."""
+"""The public GuildSync endpoint accepts pairing and public note uploads."""
 
 import logging
 from typing import Annotated, Literal
@@ -16,7 +16,11 @@ from sv_common.guild_sync.forever_installations import (
     pair_installation,
     record_failed_upload,
 )
-from sv_common.guild_sync.forever_notes import ForeverNoteExport, apply_forever_notes
+from sv_common.guild_sync.forever_notes import (
+    ForeverNoteExport,
+    RetailNoteExport,
+    apply_guild_notes,
+)
 
 logger = logging.getLogger(__name__)
 PATH = "/api/guild-sync/forever-upload"
@@ -26,6 +30,7 @@ router = APIRouter()
 class PairRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["pair"]
+    game: Literal["retail", "forever"] = "forever"
 
 
 async def _require_upload_host(request: Request) -> None:
@@ -47,16 +52,18 @@ async def _require_upload_host(request: Request) -> None:
     PATH, include_in_schema=False, dependencies=[Depends(_require_upload_host)]
 )
 async def forever_upload(
-    payload: ForeverNoteExport | PairRequest,
+    payload: ForeverNoteExport | RetailNoteExport | PairRequest,
     pool: Annotated[asyncpg.Pool, Depends(get_db_pool)],
     x_api_key: Annotated[str | None, Header()] = None,
     x_pairing_code: Annotated[str | None, Header()] = None,
 ):
     try:
         if isinstance(payload, PairRequest):
-            scope = await pair_installation(pool, x_pairing_code, x_api_key)
+            scope = await pair_installation(
+                pool, x_pairing_code, x_api_key, game=payload.game
+            )
             return {"ok": True, "data": scope}
-        result = await apply_forever_notes(pool, payload, x_api_key, installed=True)
+        result = await apply_guild_notes(pool, payload, x_api_key, installed=True)
     except PermissionError as exc:
         await record_failed_upload(pool, x_api_key, status=401)
         raise HTTPException(

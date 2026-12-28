@@ -79,3 +79,111 @@ def test_pairing_reuses_the_key_after_a_lost_response_and_keeps_it_in_the_vault(
         watch_forever_notes.load_device(
             {**settings, "url": "https://other.example/upload"}
         )
+
+
+def test_retail_pairing_and_saved_variables_use_the_same_guild_scope(
+    tmp_path, monkeypatch
+):
+    code = f"{'c' * 32}.{'d' * 32}"
+    vault = Vault()
+
+    def pair_request(url, **request):
+        assert request["json"] == {"action": "pair", "game": "retail"}
+        assert request["auth"] is None
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "data": {
+                    "scope_key": "fixture-retail",
+                    "guild_name": "Fixture Guild",
+                    "game": "retail",
+                    "region": "us",
+                    "ruleset": "live",
+                    "realm_slug": "senjin",
+                },
+            },
+        )
+
+    device = forever_pairing.pair(
+        "Development",
+        code,
+        guild="Fixture Guild",
+        region="us",
+        game="retail",
+        vault=vault,
+        post=pair_request,
+    )
+    monkeypatch.setattr(forever_pairing, "_vault", lambda: vault)
+    connection = watch_forever_notes.load_device(device)
+    assert connection.scope == {
+        "scope_key": "fixture-retail",
+        "region": "us",
+        "ruleset": "live",
+        "game": "retail",
+        "realm_slug": "senjin",
+    }
+    source = tmp_path / "GuildSyncRetail.lua"
+    source.write_text(
+        """
+GuildSyncRetailDB = {lastExport = {
+    version=2, game="retail", guildName="Fixture Guild", guildRealm="Sen'jin",
+    region="us", exportTime=1796845713, rosterSource="roster_update",
+    notes={{characterKey="Player-123-ABC", publicNote="a public note", displayName="Example-Senjin"}}
+}}
+""",
+        encoding="utf-8",
+    )
+    requests = []
+
+    def upload(url, key, payload, *, auth, paired):
+        assert (
+            url == device["url"]
+            and key == connection.api_key
+            and auth is None
+            and paired
+        )
+        requests.append(payload)
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "status": "completed",
+                "scope_key": "fixture-retail",
+                "data": {
+                    "id": 1,
+                    "received": 1,
+                    "updated": 1,
+                    "unchanged": 0,
+                    "unmatched": 0,
+                    "stale": 0,
+                    "conflicting": 0,
+                    "roster_source": payload["roster_source"],
+                    "exported_at": payload["exported_at"],
+                    "completed_at": payload["exported_at"],
+                },
+            },
+        )
+
+    monkeypatch.setattr(watch_forever_notes, "submit_notes", upload)
+    receipt = tmp_path / "retail-last-upload.json"
+    result = watch_forever_notes.process_saved_notes(
+        source, receipt, connection, watch_forever_notes.file_stamp(source)
+    )
+    assert result["id"] == 1 and receipt.is_file()
+    assert requests[0]["guild_realm_slug"] == "senjin"
+    assert requests[0]["notes"] == [
+        {
+            "character_key": "Player-123-ABC",
+            "public_note": "a public note",
+            "display_name": "Example-Senjin",
+        }
+    ]
+    source.write_text(
+        source.read_text().replace("Sen'jin", "Wrong Realm"), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="different guild realm"):
+        watch_forever_notes.process_saved_notes(
+            source, receipt, connection, watch_forever_notes.file_stamp(source)
+        )
+    assert len(requests) == 1

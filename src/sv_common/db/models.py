@@ -906,7 +906,14 @@ class GuildScope(Base):
 
     __tablename__ = "guild_scopes"
     __table_args__ = (
-        UniqueConstraint("game", "region", "ruleset", "guild_name"),
+        UniqueConstraint(
+            "game", "region", "ruleset", "guild_name", "realm_slug",
+            name="uq_guild_scopes_name_realm", postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "realm_slug IS NULL OR (game = 'retail' AND ruleset = 'live' AND realm_slug ~ '^[a-z0-9][a-z0-9-]{0,63}$')",
+            name="ck_guild_scopes_retail_realm",
+        ),
         {"schema": "guild_identity"},
     )
 
@@ -916,6 +923,7 @@ class GuildScope(Base):
     region: Mapped[str] = mapped_column(String(16))
     ruleset: Mapped[str] = mapped_column(String(64))
     guild_name: Mapped[str] = mapped_column(String(100))
+    realm_slug: Mapped[Optional[str]] = mapped_column(String(64))
     notes_key_digest: Mapped[Optional[str]] = mapped_column(String(64))
 
 

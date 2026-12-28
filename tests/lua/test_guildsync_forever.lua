@@ -10,6 +10,7 @@ local function client(options)
     local timers, messages = {}, {}
     local event
     GuildSyncForeverDB = {}
+    GuildSyncRetailDB = {}
     SlashCmdList = {}
     DEFAULT_CHAT_FRAME = {AddMessage = function(_, message) table.insert(messages, message) end}
     CreateFrame = function()
@@ -26,7 +27,11 @@ local function client(options)
         NewTicker = function(delay, handler) timers[delay] = handler end
     }
     IsInGuild = function() return options.inGuild ~= false end
-    GetGuildInfo = function() return options.guildReady ~= false and "Synthetic Forever Guild" or nil end
+    GetGuildInfo = function()
+        return options.guildReady ~= false and "Synthetic Forever Guild" or nil, nil, nil, options.realm
+    end
+    GetRealmName = function() return "Local Realm" end
+    GetCurrentRegion = function() return options.region or 1 end
     GetNumGuildMembers = function() return #rows end
     GetGuildRosterInfo = function(index) return unpack(rows[index], 1, 17) end
     UnitGUID = function(unit) assert(unit == "player"); return ownKey end
@@ -42,14 +47,16 @@ local function client(options)
     end
     C_GuildInfo = options.legacy and {} or {GuildRoster = request}
     GuildRoster = options.legacy and request or nil
-    dofile("wow_addon/GuildSyncForever/GuildSyncForever.lua")
+    assert(loadfile("wow_addon/GuildSyncForever/GuildSyncForever.lua"))(
+        options.retail and "GuildSyncRetail" or "GuildSyncForever"
+    )
 
     return {
         rows = rows,
         timers = timers,
         messages = messages,
         requested = function() return requested end,
-        command = SlashCmdList.GUILDSYNCFOREVER,
+        command = options.retail and SlashCmdList.GUILDSYNCRETAIL or SlashCmdList.GUILDSYNCFOREVER,
         login = function() event(nil, "PLAYER_LOGIN") end,
         signal = function(name) event(nil, name) end,
         ready = function() options.inGuild = true; options.guildReady = true end,
@@ -122,3 +129,25 @@ assert(not passive.requested() and GuildSyncForeverDB.lastExport.rosterSource ==
 assert(GuildSyncForeverDB.lastExport.notes[1].publicNote == "passive roster note")
 
 print("7 Forever GuildSync Lua contracts passed")
+
+
+local retail = client({
+    retail = true, realm = "Home Realm", region = 3, event = true,
+    rows = {row(ownKey, "Retail public note", "Example-LocalRealm")},
+})
+retail.login()
+local retailExport = GuildSyncRetailDB.lastExport
+assert(retailExport.game == "retail" and retailExport.region == "eu")
+assert(retailExport.guildRealm == "Home Realm")
+assert(retailExport.notes[1].publicNote == "Retail public note")
+assert(not retailExport.notes[1].officerNote and not GuildSyncForeverDB.lastExport)
+
+local sameRealm = client({retail = true, event = true, rows = {row(ownKey, "")}})
+sameRealm.login()
+assert(GuildSyncRetailDB.lastExport.guildRealm == "Local Realm")
+
+local unconfigured = client({retail = true, region = 50, rows = {row(ownKey, "PTR note")}})
+unconfigured.login()
+assert(not GuildSyncRetailDB.lastExport)
+
+print("3 Retail GuildSync Lua contracts passed")

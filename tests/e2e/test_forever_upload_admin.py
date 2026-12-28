@@ -17,9 +17,18 @@ SCOPE = {
     "guild_name": "Fixture Guild",
     "region": "us",
     "ruleset": "pve",
+    "game": "forever",
+}
+RETAIL_SCOPE = {
+    **SCOPE,
+    "scope_key": "fixture-retail",
+    "game": "retail",
+    "ruleset": "live",
+    "realm_slug": "fixture-realm",
 }
 LEGACY_ID = UUID(int=1)
 NEW_ID = UUID(int=2)
+RETAIL_ID = UUID(int=3)
 PLAYERS = [
     {
         "id": 2,
@@ -38,10 +47,10 @@ class UploadPool:
         self.events = []
 
     @staticmethod
-    def device(identifier, owner, *, paired=False):
+    def device(identifier, owner, *, paired=False, scope=SCOPE):
         now = datetime.now(timezone.utc)
         return {
-            **SCOPE,
+            **scope,
             "id": identifier,
             "created_at": now,
             "assigned_player_id": owner,
@@ -59,14 +68,15 @@ class UploadPool:
                 **SCOPE,
                 "latest_received": 1,
                 "latest_completed": datetime.now(timezone.utc),
-            }
+            },
+            {**RETAIL_SCOPE, "latest_received": None, "latest_completed": None},
         ]
 
     def event(self, device, kind):
         self.events.insert(
             0,
             {
-                **SCOPE,
+                **(RETAIL_SCOPE if device["scope_key"] == "fixture-retail" else SCOPE),
                 "event_type": kind,
                 "player_id": device["assigned_player_id"],
                 "player_name": "Fixture Member",
@@ -92,11 +102,13 @@ def configured_uploads(e2e_database, monkeypatch):
         ]
 
     async def issue(_pool, scope_key, actor, *, assigned_player_id):
-        assert (scope_key, actor, assigned_player_id) == ("fixture", 1, 2)
-        device = pool.device(NEW_ID, assigned_player_id)
+        assert (actor, assigned_player_id) == (1, 2)
+        scope = {"fixture": SCOPE, "fixture-retail": RETAIL_SCOPE}[scope_key]
+        identifier = RETAIL_ID if scope == RETAIL_SCOPE else NEW_ID
+        device = pool.device(identifier, assigned_player_id, scope=scope)
         pool.devices.append(device)
         pool.event(device, "issued")
-        return f"{NEW_ID.hex}.{'a' * 32}"
+        return f"{identifier.hex}.{'a' * 32}"
 
     async def assign(_pool, identifier, owner, actor):
         assert (identifier, owner, actor) == (LEGACY_ID, 2, 1)
@@ -193,12 +205,23 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
     revoke = card.get_by_role("button", name="Revoke Key")
     generate = card.get_by_role("button", name="Generate Key")
     expect(revoke).to_be_visible()
-    expect(generate).to_have_count(0)
+    # A synced Forever guild consumes only its own slot on the player.
+    expect(card.get_by_label("Guild", exact=True)).to_have_value("fixture-retail")
     expect(card.get_by_label("Assign existing key")).to_have_count(0)
     page.on("dialog", lambda dialog: dialog.accept())
+    generate.click()
+    expect(card.get_by_label("Pairing code")).to_have_value(
+        f"{RETAIL_ID.hex}.{'a' * 32}"
+    )
+    expect(revoke).to_have_count(2)
+    expect(generate).to_have_count(0)
+    card.locator(f'[data-device="{RETAIL_ID}"]').click()
+    expect(revoke).to_have_count(1)
+    expect(card.get_by_label("Guild", exact=True)).to_have_value("fixture-retail")
     revoke.click()
 
     expect(generate).to_be_visible()
+    card.get_by_label("Guild", exact=True).select_option("fixture")
     generate.click()
     expect(card.get_by_label("Pairing code")).to_have_value(f"{NEW_ID.hex}.{'a' * 32}")
     expect(card.get_by_text("Code expires")).to_be_visible()
@@ -208,19 +231,21 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
     expect(page.locator("#pm-status")).to_have_text(
         re.compile("Pairing code copied|Select and copy the pairing code")
     )
-    expect(generate).to_have_count(0)
+    expect(card.get_by_label("Guild", exact=True)).to_have_value("fixture-retail")
     revoke.click()
     expect(generate).to_be_visible()
     expect(card.get_by_label("Pairing code")).to_have_count(0)
 
     section = page.locator("#guildsync-activity")
-    expect(section.get_by_text("Key generated")).to_be_visible()
+    expect(section.get_by_text("Key generated")).to_have_count(2)
     expect(section.get_by_text("Key assigned")).to_be_visible()
-    expect(section.get_by_text("Revoked", exact=True)).to_have_count(2)
+    expect(section.get_by_text("Revoked", exact=True)).to_have_count(3)
     section.locator("#guildsync-player-filter").select_option("0")
     expect(section.get_by_text("No activity for these filters.")).to_be_visible()
     section.locator("#guildsync-player-filter").select_option("2")
     expect(section.get_by_text("Key assigned")).to_be_visible()
     section.get_by_text("1 captured notes").click()
-    expect(section.get_by_text("Fixture-Realm")).to_be_visible()
+    expect(
+        section.get_by_role("cell", name="Fixture-Realm", exact=True)
+    ).to_be_visible()
     expect(section.get_by_text("Captured public note")).to_be_visible()

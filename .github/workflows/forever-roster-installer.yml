@@ -6,6 +6,7 @@ on:
       - 'companion_app/**'
       - 'wow_addon/ForeverRosterExport/**'
       - 'wow_addon/GuildSyncForever/**'
+      - 'wow_addon/GuildSyncRetail/**'
       - 'scripts/build-forever-roster-installer.ps1'
       - 'scripts/smoke-forever-roster-installer.ps1'
       - '.github/workflows/forever-roster-installer.yml'

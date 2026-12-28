@@ -21,7 +21,9 @@ window.playerGuildSync = (() => {
     }
 
     function guild(row) {
-        return row.guild_name + ' (' + row.region.toUpperCase() + ' / ' + row.ruleset.toUpperCase() + ')';
+        const game = row.game === 'retail' ? 'Retail' : 'Forever';
+        const location = row.realm_slug || row.ruleset.toUpperCase();
+        return row.guild_name + ' (' + game + ' / ' + row.region.toUpperCase() + ' / ' + location + ')';
     }
 
     function when(value) {
@@ -70,7 +72,10 @@ window.playerGuildSync = (() => {
         if (openPlayer !== id) return '';
         if (!data) return `<div id="pm-guildsync-panel-${id}" class="pm-reg-panel">GuildSync data is unavailable. Use Refresh below.</div>`;
         const keys = data.installations.filter(d => d.assigned_player_id === id && live(d));
-        const available = data.installations.filter(d => d.assigned_player_id == null && live(d));
+        const occupied = new Set(keys.map(d => d.scope_key));
+        const scopes = data.scopes.filter(s => !occupied.has(s.scope_key));
+        const available = data.installations.filter(d =>
+            d.assigned_player_id == null && live(d) && !occupied.has(d.scope_key));
         const code = pendingCode(id);
 
         return `<div id="pm-guildsync-panel-${id}" class="pm-reg-panel pm-guildsync-player">
@@ -82,14 +87,15 @@ window.playerGuildSync = (() => {
                     <button class="btn btn-secondary btn-sm" type="button" data-guildsync-action="copy" data-player="${id}">Copy code</button>
                 </div>
             </div>` : ''}
-            ${keys.length ? '' : data.enabled && data.scopes.length ? `<form class="pm-guildsync-form" data-guildsync-form="issue" data-player="${id}">
+            ${data.enabled && scopes.length ? `<form class="pm-guildsync-form" data-guildsync-form="issue" data-player="${id}">
                 <label for="guildsync-guild-${id}">Guild</label>
                 <select class="form-control" id="guildsync-guild-${id}" name="scope_key" required>
-                    ${data.scopes.map(s => `<option value="${escAttr(s.scope_key)}">${escHtml(guild(s))}</option>`).join('')}
+                    ${scopes.map(s => `<option value="${escAttr(s.scope_key)}">${escHtml(guild(s))}</option>`).join('')}
                 </select>
                 <button class="btn btn-primary btn-sm" type="submit">Generate Key</button>
-            </form>` : `<p class="pm-reg-panel__none">${data.enabled ? 'Configure a Forever guild before issuing keys.' : 'Upload endpoint is disabled.'}</p>`}
-            ${!keys.length && available.length ? `<form class="pm-guildsync-form" data-guildsync-form="assign" data-player="${id}">
+            </form>` : (!data.enabled || !data.scopes.length)
+                ? `<p class="pm-reg-panel__none">${data.enabled ? 'Configure a guild before issuing keys.' : 'Upload endpoint is disabled.'}</p>` : ''}
+            ${available.length ? `<form class="pm-guildsync-form" data-guildsync-form="assign" data-player="${id}">
                 <label for="guildsync-assign-${id}">Assign existing key</label>
                 <select class="form-control" id="guildsync-assign-${id}" name="installation_id" required>
                     <option value="">Select unassigned key</option>

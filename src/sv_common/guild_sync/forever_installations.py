@@ -1,4 +1,4 @@
-"""Pair a Windows installation and authorize it for one Forever guild."""
+"""Pair a Windows installation and authorize it for one configured guild."""
 
 import re
 from hashlib import sha256
@@ -59,7 +59,9 @@ async def record_event(
     )
 
 
-async def _lock_player_for_new_key(conn: asyncpg.Connection, player_id: int) -> None:
+async def _lock_player_for_new_key(
+    conn: asyncpg.Connection, player_id: int, guild_id: int
+) -> None:
     # Serialize issue and assignment for this player. Clearing expired codes
     # also serializes against a pairing request that may still hold the key row.
     if (
@@ -74,22 +76,26 @@ async def _lock_player_for_new_key(conn: asyncpg.Connection, player_id: int) -> 
         """
         UPDATE guild_identity.forever_upload_installations
         SET pairing_digest=NULL
-        WHERE assigned_player_id=$1 AND revoked_at IS NULL AND paired_at IS NULL
+        WHERE assigned_player_id=$1 AND guild_id=$2 AND revoked_at IS NULL AND paired_at IS NULL
           AND pairing_digest IS NOT NULL AND pairing_expires_at <= clock_timestamp()
         """,
         player_id,
+        guild_id,
     )
     if await conn.fetchval(
         """
         SELECT EXISTS (
             SELECT 1 FROM guild_identity.forever_upload_installations
-            WHERE assigned_player_id=$1 AND revoked_at IS NULL
+            WHERE assigned_player_id=$1 AND guild_id=$2 AND revoked_at IS NULL
               AND (paired_at IS NOT NULL OR pairing_digest IS NOT NULL)
         )
         """,
         player_id,
+        guild_id,
     ):
-        raise PlayerAlreadyHasUploadKey("Revoke the player's current upload key first.")
+        raise PlayerAlreadyHasUploadKey(
+            "Revoke the player's current key for this guild first."
+        )
 
 
 async def issue_pairing(
@@ -102,24 +108,29 @@ async def issue_pairing(
     installation_id = uuid4()
     token = token_urlsafe(24)
     async with pool.acquire() as conn, conn.transaction():
+        guild_id = await conn.fetchval(
+            """
+            SELECT id FROM guild_identity.guild_scopes WHERE scope_key=$1
+              AND (game='forever' OR (game='retail' AND realm_slug IS NOT NULL))
+            """,
+            scope_key,
+        )
+        if guild_id is None:
+            raise ValueError("Select a configured upload guild.")
         if assigned_player_id is not None:
-            await _lock_player_for_new_key(conn, assigned_player_id)
-        result = await conn.fetchval(
+            await _lock_player_for_new_key(conn, assigned_player_id, guild_id)
+        await conn.execute(
             """
             INSERT INTO guild_identity.forever_upload_installations
                 (id,guild_id,label,created_by,pairing_digest,pairing_expires_at,assigned_player_id)
-            SELECT $1,id,'GuildSync upload key',$2,$3,clock_timestamp() + interval '24 hours',$5
-            FROM guild_identity.guild_scopes WHERE scope_key=$4 AND game='forever'
-            RETURNING id
+            VALUES ($1,$2,'GuildSync upload key',$3,$4,clock_timestamp() + interval '24 hours',$5)
             """,
             installation_id,
+            guild_id,
             actor_player_id,
             _digest(token),
-            scope_key,
             assigned_player_id,
         )
-        if result is None:
-            raise ValueError("Select a configured Forever guild.")
         await record_event(
             conn, installation_id, "issued", actor_player_id=actor_player_id
         )
@@ -129,7 +140,7 @@ async def issue_pairing(
 async def installations(pool: asyncpg.Pool) -> list[asyncpg.Record]:
     return await pool.fetch(
         """
-        SELECT i.id,g.scope_key,g.guild_name,g.region,g.ruleset,
+        SELECT i.id,g.scope_key,g.guild_name,g.region,g.ruleset,g.game,g.realm_slug,
                i.assigned_player_id,p.display_name AS player_name,
                i.created_at,i.pairing_expires_at,i.paired_at,i.revoked_at,i.last_upload_at,
                i.pairing_expires_at <= now() AS pairing_expired
@@ -148,17 +159,24 @@ async def assign_installation(
     actor_player_id: int,
 ) -> None:
     async with pool.acquire() as conn, conn.transaction():
-        await _lock_player_for_new_key(conn, assigned_player_id)
+        guild_id = await conn.fetchval(
+            "SELECT guild_id FROM guild_identity.forever_upload_installations WHERE id=$1",
+            installation_id,
+        )
+        if guild_id is None:
+            raise ValueError("Select an available unassigned key.")
+        await _lock_player_for_new_key(conn, assigned_player_id, guild_id)
         result = await conn.fetchval(
             """
             UPDATE guild_identity.forever_upload_installations
             SET assigned_player_id=$2
-            WHERE id=$1 AND assigned_player_id IS NULL AND revoked_at IS NULL
+            WHERE id=$1 AND assigned_player_id IS NULL AND revoked_at IS NULL AND guild_id=$3
               AND (paired_at IS NOT NULL OR pairing_expires_at > clock_timestamp())
             RETURNING id
             """,
             installation_id,
             assigned_player_id,
+            guild_id,
         )
         if result is None:
             raise ValueError("Select an available unassigned key.")
@@ -213,7 +231,7 @@ async def activity(
     return await pool.fetch(
         """
         SELECT e.id,e.event_type,e.occurred_at,e.player_id,e.player_name,e.actor_player_id,
-               actor.display_name AS actor_name,g.scope_key,g.guild_name,g.region,g.ruleset,
+               actor.display_name AS actor_name,g.scope_key,g.guild_name,g.region,g.ruleset,g.game,g.realm_slug,
                e.detail,e.receipt_id,r.received,r.updated,r.unmatched,r.stale,r.conflicting
         FROM guild_identity.forever_upload_events e
         JOIN guild_identity.forever_upload_installations i ON i.id=e.installation_id
@@ -230,7 +248,7 @@ async def activity(
 
 
 async def pair_installation(
-    pool: asyncpg.Pool, code: str | None, key: str | None
+    pool: asyncpg.Pool, code: str | None, key: str | None, *, game: str = "forever"
 ) -> dict:
     installation_id, pairing_digest = credential_parts(code)
     device_id, device_digest = credential_parts(key)
@@ -241,13 +259,15 @@ async def pair_installation(
             """
             SELECT i.pairing_digest, i.credential_digest,
                    i.pairing_expires_at > now() AS pairing_open,
-                   g.scope_key, g.guild_name, g.region, g.ruleset
+                   g.scope_key, g.guild_name, g.region, g.ruleset, g.game, g.realm_slug
             FROM guild_identity.forever_upload_installations i
             JOIN guild_identity.guild_scopes g ON g.id = i.guild_id
-            WHERE i.id = $1 AND i.revoked_at IS NULL AND g.game = 'forever'
+            WHERE i.id = $1 AND i.revoked_at IS NULL AND g.game = $2
+              AND (g.game='forever' OR (g.game='retail' AND g.realm_slug IS NOT NULL))
             FOR UPDATE OF i
             """,
             installation_id,
+            game,
         )
         if (
             row is None
@@ -272,14 +292,17 @@ async def pair_installation(
                 device_digest,
             )
             await record_event(conn, installation_id, "paired")
-        return {
+        scope = {
             field: row[field]
             for field in ("scope_key", "guild_name", "region", "ruleset")
         }
+        if game == "retail":
+            scope.update(game=game, realm_slug=row["realm_slug"])
+        return scope
 
 
 async def authorize_installation(
-    conn: asyncpg.Connection, scope_key: str, key: str | None
+    conn: asyncpg.Connection, scope_key: str, key: str | None, *, game: str = "forever"
 ) -> tuple[UUID, asyncpg.Record]:
     installation_id, digest = credential_parts(key)
     installation = await conn.fetchrow(
@@ -289,11 +312,13 @@ async def authorize_installation(
                i.window_uploads
         FROM guild_identity.forever_upload_installations i
         JOIN guild_identity.guild_scopes g ON g.id = i.guild_id
-        WHERE i.id = $1 AND g.scope_key = $2 AND g.game = 'forever' AND i.revoked_at IS NULL
+        WHERE i.id = $1 AND g.scope_key = $2 AND g.game = $3 AND i.revoked_at IS NULL
+          AND (g.game='forever' OR (g.game='retail' AND g.realm_slug IS NOT NULL))
         FOR UPDATE OF i
         """,
         installation_id,
         scope_key,
+        game,
     )
     if (
         installation is None
@@ -318,7 +343,7 @@ async def authorize_installation(
     # Serialize receipts across devices in the same guild as for the private importer.
     guild = await conn.fetchrow(
         """
-        SELECT id, region, ruleset, guild_name
+        SELECT id, region, ruleset, guild_name, realm_slug
         FROM guild_identity.guild_scopes WHERE id = $1 FOR UPDATE
         """,
         installation["guild_id"],

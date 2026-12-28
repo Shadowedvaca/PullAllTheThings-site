@@ -1,4 +1,4 @@
-"""Build scoped Forever public-note requests and verify committed imports."""
+"""Build scoped public-note requests and verify committed imports."""
 
 import re
 import ssl
@@ -29,8 +29,22 @@ def validate_destination(api_url: str, scope_key: str) -> str:
 def forever_payload(export: dict, scope: dict) -> dict:
     """Translate the Forever addon's public-note payload without inventing missing fields."""
     exported_at = export.get("exportTime")
-    if export.get("version") != 2 or export.get("game") != "forever":
-        raise ValueError("Expected a version 2 Forever export")
+    game = scope.get("game", "forever")
+    if export.get("version") != 2 or export.get("game") != game:
+        raise ValueError(f"Expected a version 2 {game} export")
+    realm_payload = {}
+    if game == "retail":
+        realm = export.get("guildRealm")
+        if not isinstance(realm, str) or export.get("region") != scope["region"]:
+            raise ValueError(
+                "The Retail export needs its guild realm and matching region."
+            )
+        slug = re.sub(
+            r"\s+", "-", realm.strip().lower().replace("'", "").replace("’", "")
+        )
+        if slug != scope.get("realm_slug"):
+            raise ValueError("The Retail export belongs to a different guild realm.")
+        realm_payload["guild_realm_slug"] = slug
     if type(exported_at) is not int or exported_at <= 0:
         raise ValueError("Forever export has no usable timestamp")
     guild_name = export.get("guildName")
@@ -56,8 +70,11 @@ def forever_payload(export: dict, scope: dict) -> dict:
         notes.append(note)
 
     return {
-        **scope,
-        "game": "forever",
+        "scope_key": scope["scope_key"],
+        "region": scope["region"],
+        "ruleset": scope["ruleset"],
+        "game": game,
+        **realm_payload,
         "guild_name": guild_name,
         "exported_at": datetime.fromtimestamp(exported_at, UTC).isoformat(),
         "roster_source": roster_source,

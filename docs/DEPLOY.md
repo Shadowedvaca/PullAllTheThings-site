@@ -178,7 +178,9 @@ docker compose -f /opt/guild-portal/docker-compose.test.yml logs app -f
 
 The Windows Production target is
 `https://uploads.pullallthethings.com/api/guild-sync/forever-upload`.
-Development and Test use the same path on their own hostnames. The apps bind
+The historical route name remains in place for existing Forever installers and
+also accepts the game-specific Retail public-note payload. Development and
+Test use the same path on their own hostnames. The apps bind
 to host loopback, and the databases stay on the Docker network.
 
 For Development, use the
@@ -212,6 +214,12 @@ environment configuration to the exact HTTPS URL above. The app uses the
 configured hostname and path to admit uploads. An empty value disables
 pairing and uploads. Development and Test configure their own hostnames in
 Compose.
+
+For an approved Retail setup, provision a `guild_identity.guild_scopes` row
+with a distinct `scope_key`, `game=retail`, `ruleset=live`, the confirmed guild
+name and region, and its canonical home `realm_slug`. Leave the private notes
+key unset for this paired import. The legacy Retail integration has its own
+configuration. Verify receipt isolation with independently paired guilds.
 
 Verify HTTPS, a 401 for the upload POST without a device credential, a 405 for
 GET on the upload route, a denial on the main hostname, and external denial

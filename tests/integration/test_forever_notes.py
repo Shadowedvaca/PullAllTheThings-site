@@ -33,17 +33,18 @@ def request_body(*notes, **changes):
     return {**body, **changes}
 
 
-async def add_guild(conn, key, game, ruleset, token):
+async def add_guild(conn, key, game, ruleset, token, *, realm_slug=None):
     return await conn.fetchval(
         """
         INSERT INTO guild_identity.guild_scopes
-            (scope_key, game, region, ruleset, guild_name, notes_key_digest)
-        VALUES ($1, $2, 'us', $3, 'Fixture Guild', $4) RETURNING id
+            (scope_key, game, region, ruleset, guild_name, notes_key_digest, realm_slug)
+        VALUES ($1, $2, 'us', $3, 'Fixture Guild', $4, $5) RETURNING id
         """,
         key,
         game,
         ruleset,
         sha256(token.encode()).hexdigest(),
+        realm_slug,
     )
 
 
@@ -799,7 +800,7 @@ async def test_player_key_assignment_and_upload_activity(public_site, guild_db):
     assert await activity(guild_db, scope_key="fixture-pvp") == []
 
 
-async def test_player_can_only_have_one_current_upload_key(public_site, guild_db):
+async def test_player_can_only_have_one_current_key_per_guild(public_site, guild_db):
     from uuid import UUID
 
     from sv_common.guild_sync.forever_installations import (
@@ -834,7 +835,7 @@ async def test_player_can_only_have_one_current_upload_key(public_site, guild_db
         == 1
     )
     with pytest.raises(PlayerAlreadyHasUploadKey):
-        await issue_pairing(guild_db, "fixture-pvp", member, assigned_player_id=member)
+        await issue_pairing(guild_db, "fixture-pve", member, assigned_player_id=member)
     with pytest.raises(PlayerAlreadyHasUploadKey):
         await assign_installation(guild_db, legacy_id, member, member)
 
@@ -843,7 +844,7 @@ async def test_player_can_only_have_one_current_upload_key(public_site, guild_db
         assigned_id,
     )
     replacement = await issue_pairing(
-        guild_db, "fixture-pvp", member, assigned_player_id=member
+        guild_db, "fixture-pve", member, assigned_player_id=member
     )
     assert UUID(hex=replacement.split(".")[0]) != assigned_id
     assert await guild_db.fetchval(
@@ -868,3 +869,112 @@ async def test_player_can_only_have_one_current_upload_key(public_site, guild_db
     ).status_code == 200
     with pytest.raises(PlayerAlreadyHasUploadKey):
         await issue_pairing(guild_db, "fixture-pve", member, assigned_player_id=member)
+
+
+async def test_shared_companion_keeps_retail_and_forever_guilds_isolated(
+    public_site, guild_db
+):
+    from uuid import UUID
+
+    from sv_common.guild_sync.forever_installations import (
+        issue_pairing,
+        revoke_installation,
+    )
+
+    member = await guild_db.fetchval(
+        "INSERT INTO guild_identity.players(display_name) VALUES ('Both Games') RETURNING id"
+    )
+    with pytest.raises(ValueError, match="configured upload guild"):
+        await issue_pairing(
+            guild_db, "fixture-retail", member, assigned_player_id=member
+        )
+    await guild_db.execute(
+        "UPDATE guild_identity.guild_scopes SET realm_slug='first-realm' WHERE scope_key='fixture-retail'"
+    )
+    await add_guild(
+        guild_db,
+        "fixture-other-retail",
+        "retail",
+        "live",
+        "synthetic-other",
+        realm_slug="other-realm",
+    )
+    await add_member(
+        guild_db,
+        await guild_db.fetchval(
+            "SELECT id FROM guild_identity.guild_scopes WHERE scope_key='fixture-retail'"
+        ),
+        await add_character(guild_db, "retail", "live"),
+        "old scoped Retail note",
+    )
+
+    client, path = public_site
+    headers = {}
+    for game, scope in (("forever", "fixture-pve"), ("retail", "fixture-retail")):
+        code = await issue_pairing(guild_db, scope, member, assigned_player_id=member)
+        identifier = code.split(".")[0]
+        keys = {"X-API-Key": f"{identifier}.{'a' * 43}", "X-Pairing-Code": code}
+        if game == "retail":
+            wrong = await client.post(path, json={"action": "pair"}, headers=keys)
+            assert wrong.status_code == 401
+        paired = await client.post(
+            path, json={"action": "pair", "game": game}, headers=keys
+        )
+        assert paired.status_code == 200
+        assert paired.json()["data"]["scope_key"] == scope
+        if game == "retail":
+            assert paired.json()["data"]["realm_slug"] == "first-realm"
+            retail_device_id = UUID(hex=identifier)
+        headers[game] = {"X-API-Key": keys["X-API-Key"]}
+
+    retail = request_body(
+        (CHARACTER, "Retail public note"),
+        game="retail",
+        ruleset="live",
+        scope_key="fixture-retail",
+        guild_realm_slug="first-realm",
+    )
+    forever = request_body((CHARACTER, "Forever public note"))
+    assert (
+        await client.post(path, json=retail, headers=headers["forever"])
+    ).status_code == 401
+    assert (
+        await client.post(path, json=forever, headers=headers["retail"])
+    ).status_code == 401
+    wrong_realm = {**retail, "guild_realm_slug": "other-realm"}
+    assert (
+        await client.post(path, json=wrong_realm, headers=headers["retail"])
+    ).status_code == 409
+    wrong_guild = {**wrong_realm, "scope_key": "fixture-other-retail"}
+    assert (
+        await client.post(path, json=wrong_guild, headers=headers["retail"])
+    ).status_code == 401
+    private = {**retail, "notes": [{**retail["notes"][0], "officer_note": "private"}]}
+    assert (
+        await client.post(path, json=private, headers=headers["retail"])
+    ).status_code == 422
+
+    result = await client.post(path, json=retail, headers=headers["retail"])
+    assert result.status_code == 200 and result.json()["data"]["unlinked"] == 0
+    repeated = await client.post(path, json=retail, headers=headers["retail"])
+    assert repeated.json()["data"]["id"] == result.json()["data"]["id"]
+    assert repeated.json()["data"]["replay"] is True
+    assert await revoke_installation(guild_db, retail_device_id, actor_player_id=member)
+    assert (
+        await client.post(path, json=retail, headers=headers["retail"])
+    ).status_code == 401
+    assert (
+        await client.post(path, json=forever, headers=headers["forever"])
+    ).status_code == 200
+    assert {
+        (row["game"], row["public_note"])
+        for row in await guild_db.fetch(
+            """SELECT g.game, o.public_note FROM guild_identity.guild_note_observations o
+               JOIN guild_identity.guild_scopes g ON g.id=o.guild_id"""
+        )
+    } == {("forever", "Forever public note"), ("retail", "Retail public note")}
+    assert dict(
+        await guild_db.fetchrow(
+            "SELECT guild_note,officer_note FROM guild_identity.wow_characters"
+        )
+    ) == {"guild_note": "legacy Retail note", "officer_note": "legacy officer note"}

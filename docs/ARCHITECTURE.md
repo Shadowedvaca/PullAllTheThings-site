@@ -610,11 +610,10 @@ evidence contract.
 - **Nginx** on each server terminates TLS and proxies the subdomain to `localhost:8100`
 - The Development and Test portals require HTTP Basic authentication. The exact
   Development Forever upload POST uses pairing and device credentials.
-- The Forever companion uses `POST /api/guild-sync/forever-upload`. In Production
+- The shared Retail and Forever companion uses `POST /api/guild-sync/forever-upload`. In Production
   the dedicated `uploads.pullallthethings.com` Nginx site forwards only that
   method and path. The portal issues one code per installation. A paired device
-  can send the full readable public-note roster for its assigned Forever
-  guild. The importer persists observations by exact guild and character ID,
+  can send the full readable public-note roster for its assigned guild. The importer persists observations by exact guild and character ID,
   projects them onto verified memberships where available, and returns a
   receipt after the database commits.
 - The Production portal hostname denies both the public upload path and the

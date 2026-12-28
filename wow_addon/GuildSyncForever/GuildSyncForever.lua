@@ -1,5 +1,13 @@
--- Public guild notes export for the Forever client.
-GuildSyncForeverDB = GuildSyncForeverDB or {}
+-- Shared public guild notes exporter. Setup packages this file with the
+-- corresponding addon's TOC and SavedVariables name for each WoW client.
+local retail = ... == "GuildSyncRetail"
+local game = retail and "retail" or "forever"
+local title = retail and "GuildSync Retail" or "GuildSync Forever"
+local database = retail and "GuildSyncRetailDB" or "GuildSyncForeverDB"
+local slash = retail and "/guildsyncretail" or "/guildsyncforever"
+local slashKey = retail and "GUILDSYNCRETAIL" or "GUILDSYNCFOREVER"
+local regions = {[1] = "us", [2] = "kr", [3] = "eu", [4] = "tw", [5] = "cn"}
+_G[database] = _G[database] or {}
 
 local pending
 local announced = false
@@ -11,7 +19,7 @@ frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_GUILD_UPDATE")
 
 local function say(message)
-    DEFAULT_CHAT_FRAME:AddMessage("[GuildSync Forever] " .. message)
+    DEFAULT_CHAT_FRAME:AddMessage("[" .. title .. "] " .. message)
 end
 
 local function readable(value)
@@ -28,12 +36,33 @@ local function text(value)
 end
 
 local function currentGuild()
-    if IsInGuild() then
-        local name = text(GetGuildInfo("player"))
-        if name and name ~= "" then
-            return name
-        end
+    if not IsInGuild() then
+        return
     end
+    local rawName, _, _, rawRealm = GetGuildInfo("player")
+    local name = text(rawName)
+    if not name or name == "" then
+        return
+    end
+    if not retail then
+        return name
+    end
+    if not readable(rawRealm) then
+        return
+    end
+    local realm = text(rawRealm)
+    if rawRealm == nil and type(GetRealmName) == "function" then
+        realm = text(GetRealmName())
+    end
+    local regionId = type(GetCurrentRegion) == "function" and GetCurrentRegion()
+    local region = readable(regionId) and regions[regionId]
+    if realm and realm ~= "" and region then
+        return name, realm, region
+    end
+end
+
+local function guildIdentity(name, realm, region)
+    return name and (name .. "\001" .. (realm or "") .. "\001" .. (region or ""))
 end
 
 local function collect(onlySelf)
@@ -78,7 +107,7 @@ local function export(ticket, source)
     if pending ~= ticket then
         return
     end
-    if currentGuild() ~= ticket.guildName then
+    if guildIdentity(currentGuild()) ~= ticket.guildIdentity then
         pending = nil
         return
     end
@@ -89,13 +118,15 @@ local function export(ticket, source)
 
     pending = nil
     if not ticket.onlySelf then
-        capturedGuild = ticket.guildName
+        capturedGuild = ticket.guildIdentity
     end
     local exportTime = type(GetServerTime) == "function" and GetServerTime() or time()
-    GuildSyncForeverDB.lastExport = {
+    _G[database].lastExport = {
         version = 2,
-        game = "forever",
+        game = game,
         guildName = ticket.guildName,
+        guildRealm = ticket.realm,
+        region = ticket.region,
         exportTime = exportTime,
         rosterSource = source,
         notes = notes,
@@ -107,7 +138,7 @@ local function export(ticket, source)
 end
 
 local function requestExport(command)
-    local guildName = currentGuild()
+    local guildName, realm, region = currentGuild()
     if not guildName then
         if command ~= "automatic" then
             say("The client did not expose the guild name or roster.")
@@ -116,7 +147,9 @@ local function requestExport(command)
     end
 
     local ticket = {
-        guildName = guildName, onlySelf = command == "self",
+        guildName = guildName, realm = realm, region = region,
+        guildIdentity = guildIdentity(guildName, realm, region),
+        onlySelf = command == "self",
         sawEvent = false, automatic = command == "automatic",
     }
     pending = ticket
@@ -144,11 +177,11 @@ local function requestExport(command)
 end
 
 local function requestAutomaticExport(onlyFirst)
-    local name = currentGuild()
-    if pending and pending.guildName ~= name then
+    local identity = guildIdentity(currentGuild())
+    if pending and pending.guildIdentity ~= identity then
         pending = nil
     end
-    if not pending and name and (not onlyFirst or capturedGuild ~= name) then
+    if not pending and identity and (not onlyFirst or capturedGuild ~= identity) then
         requestExport("automatic")
     end
 end
@@ -159,7 +192,7 @@ end
 
 frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        GuildSyncForeverDB = type(GuildSyncForeverDB) == "table" and GuildSyncForeverDB or {}
+        _G[database] = type(_G[database]) == "table" and _G[database] or {}
         active = true
         requestFirstExport()
         for _, delay in ipairs({2, 7, 21, 35, 60}) do
@@ -174,9 +207,13 @@ frame:SetScript("OnEvent", function(_, event)
         pending.sawEvent = true
         export(pending, "roster_update")
     elseif active then
-        local name = currentGuild()
-        if name and capturedGuild ~= name then
-            local ticket = {guildName = name, automatic = true}
+        local name, realm, region = currentGuild()
+        local identity = guildIdentity(name, realm, region)
+        if identity and capturedGuild ~= identity then
+            local ticket = {
+                guildName = name, realm = realm, region = region,
+                guildIdentity = identity, automatic = true,
+            }
             pending = ticket
             export(ticket, "roster_update")
             if pending == ticket then
@@ -186,11 +223,11 @@ frame:SetScript("OnEvent", function(_, event)
     end
 end)
 
-SLASH_GUILDSYNCFOREVER1 = "/guildsyncforever"
-SlashCmdList.GUILDSYNCFOREVER = function(message)
+_G["SLASH_" .. slashKey .. "1"] = slash
+SlashCmdList[slashKey] = function(message)
     local command = strtrim(message):lower()
     if command ~= "export" and command ~= "self" then
-        say("Use /guildsyncforever export for readable guild notes, or /guildsyncforever self for your own note.")
+        say("Use " .. slash .. " export for readable guild notes, or " .. slash .. " self for your own note.")
         return
     end
     requestExport(command)

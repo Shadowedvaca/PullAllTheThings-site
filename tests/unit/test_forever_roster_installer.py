@@ -27,7 +27,7 @@ def test_recognizes_game_and_account(client):
         setup.settings_for(game, account, " Example Guild ", "us", "normal")["guild"]
         == "Example Guild"
     )
-    with pytest.raises(ValueError, match="selected Forever installation"):
+    with pytest.raises(ValueError, match="selected WoW installation"):
         setup.settings_for(game, account.parent, "Example Guild", "us", "normal")
 
 
@@ -307,7 +307,7 @@ def test_setup_prefills_the_guild_and_installs_the_detected_account(
 
     class Window:
         def title(self, value):
-            assert value == "Forever Roster Export Setup"
+            assert value == "GuildSync Setup"
 
         def resizable(self, *size):
             return None
@@ -332,7 +332,9 @@ def test_setup_prefills_the_guild_and_installs_the_detected_account(
     monkeypatch.setitem(sys.modules, "tkinter", tkinter)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(setup, "app_directory", lambda: tmp_path / "Desktop App")
-    monkeypatch.setattr(setup, "detected_game", lambda: game)
+    monkeypatch.setattr(
+        setup, "detected_game", lambda client: game if client == "forever" else None
+    )
     monkeypatch.setattr(setup.os, "startfile", lambda path: None, raising=False)
     monkeypatch.setattr(
         setup, "install", lambda root, settings, exe: requested.append(settings)
@@ -367,3 +369,73 @@ def test_task_action_uses_the_current_user_scope_and_reports_conflict(
     assert observed[0]["PATT_ROSTER_EXE"] == str(exe)
     with pytest.raises(OSError, match="already used"):
         setup.task_action(tmp_path)
+
+
+def test_one_installer_keeps_the_legacy_forever_profile_when_adding_retail(
+    client, tmp_path, monkeypatch
+):
+    forever, forever_account = client
+    retail = forever.parent / "_retail_"
+    retail_account = retail / "WTF" / "Account" / "Synthetic Retail"
+    (retail_account / "SavedVariables").mkdir(parents=True)
+    (retail / "Wow.exe").touch()
+    exe = tmp_path / "Setup.exe"
+    exe.write_bytes(b"bundled companion")
+    root = tmp_path / "App Data"
+    root.mkdir()
+    original = setup.settings_for(
+        forever, forever_account, "Example Guild", "us", "normal"
+    )
+    original.pop("client")
+    original["upload_device"] = {
+        "installation_id": "1" * 32,
+        "url": "https://dev.pullallthethings.com/api/guild-sync/forever-upload",
+    }
+    (root / "settings.json").write_text(json.dumps(original), encoding="utf-8")
+
+    configured = setup.settings_for(
+        retail, retail_account, "Example Guild", "us", "live", client="retail"
+    )
+    configured.update(
+        client="retail",
+        upload_device={
+            "game": "retail",
+            "installation_id": "2" * 32,
+            "url": "https://dev.pullallthethings.com/api/guild-sync/forever-upload",
+        },
+    )
+    monkeypatch.setattr(setup.watch_forever_notes, "load_device", lambda device: device)
+    tasks = []
+    setup.install(root, configured, exe, configure=lambda *args: tasks.append(args))
+    saved_path = root / "settings.json"
+    settings = json.loads(saved_path.read_text(encoding="utf-8"))
+    assert settings["profiles"]["forever"] == original
+    assert settings["profiles"]["retail"]["account"] == str(retail_account)
+    assert (
+        retail / "Interface" / "AddOns" / "GuildSyncRetail" / "GuildSyncRetail.lua"
+    ).is_file()
+    assert not (retail / "Interface" / "AddOns" / "GuildSync").exists()
+    assert len(tasks) == 1
+
+    seen = []
+
+    class ImmediateThread:
+        def __init__(self, *, target, args, daemon):
+            assert daemon
+            self.call = lambda: target(*args)
+
+        def start(self):
+            self.call()
+
+    monkeypatch.setattr(setup, "Thread", ImmediateThread)
+    monkeypatch.setattr(setup.watch_forever_roster, "main", lambda args: None)
+    monkeypatch.setattr(
+        setup.watch_forever_notes,
+        "watch",
+        lambda source, receipt, connection: seen.append((source.name, receipt.name)),
+    )
+    setup.watch_installed(saved_path)
+    assert set(seen) == {
+        ("GuildSyncForever.lua", "last-upload.json"),
+        ("GuildSyncRetail.lua", "retail-last-upload.json"),
+    }

@@ -69,6 +69,7 @@ def pair(
     *,
     guild: str,
     region: str,
+    game: str = "forever",
     auth: tuple[str, str] | None = None,
     vault=None,
     post=httpx.post,
@@ -89,10 +90,13 @@ def pair(
     else:
         auth = None
     save_secret(target, secret, vault=vault)
+    pair_request = {"action": "pair"}
+    if game == "retail":
+        pair_request["game"] = game
     try:
         response = post(
             url,
-            json={"action": "pair"},
+            json=pair_request,
             headers={"X-API-Key": key, "X-Pairing-Code": code.strip()},
             auth=auth,
             follow_redirects=False,
@@ -105,7 +109,7 @@ def pair(
         ) from exc
     if response.status_code != 200:
         raise ValueError(
-            f"The website rejected pairing (HTTP {response.status_code}). Check the environment and code."
+            f"The website rejected pairing (HTTP {response.status_code}). Check the WoW version, environment, and code."
         )
     try:
         scope = response.json()["data"]
@@ -113,6 +117,10 @@ def pair(
             field: scope[field]
             for field in ("scope_key", "guild_name", "region", "ruleset")
         }
+        if scope.get("game", "forever") != game:
+            raise ValueError
+        if game == "retail":
+            issued_scope.update(game=game, realm_slug=scope["realm_slug"])
         if not all(isinstance(value, str) and value for value in issued_scope.values()):
             raise ValueError
     except (KeyError, TypeError, ValueError) as exc:

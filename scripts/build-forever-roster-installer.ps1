@@ -12,6 +12,7 @@ $options = @(
     '--noconfirm', '--onefile', '--windowed', '--name', 'ForeverRosterExportSetup',
     '--paths', $repo, '--add-data', ((Join-Path $repo 'wow_addon/ForeverRosterExport') + ':wow_addon/ForeverRosterExport'),
     '--add-data', ((Join-Path $repo 'wow_addon/GuildSyncForever') + ':wow_addon/GuildSyncForever'),
+    '--add-data', ((Join-Path $repo 'wow_addon/GuildSyncRetail') + ':wow_addon/GuildSyncRetail'),
     '--workpath', $build, '--specpath', $build, '--distpath', $dist,
     (Join-Path $repo 'companion_app/windows_installer.py')
 )

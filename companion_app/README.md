@@ -1,7 +1,8 @@
 # Guild Sync Companion App
 
-Watches for World of Warcraft addon exports and uploads guild roster data
-to the guild API server automatically.
+The [Windows installer](#windows-installer) runs one companion for Retail and
+Forever. The legacy Retail officer watcher below still supports its existing
+rank and officer-note workflow.
 
 ## Setup
 
@@ -44,12 +45,13 @@ Place the `.bat` file in your startup folder.
 4. It parses the Lua data and uploads it to the guild API
 5. The server processes the data and updates the identity system
 
-## Forever public guild notes
+## Public guild notes
 
-Use the [Windows installer](#windows-installer) to pair an officer's installation
-with the website. Paired Production installations use
-`https://uploads.pullallthethings.com/api/guild-sync/forever-upload`.
-Development and Test use the same path on their protected site hostnames.
+Use the [Windows installer](#windows-installer) to pair a guild member with the
+website. Each pairing is tied to a configured Retail or Forever guild. The
+companion uses the existing `/api/guild-sync/forever-upload` path in every
+environment. Production uses the dedicated `uploads.pullallthethings.com`
+hostname. Development pairing uses the upload route on the Development site.
 
 For a controlled diagnostic on protected Development or Test, the Python watcher
 also supports the legacy Forever profile. Set `GUILD_SYNC_PROFILE=forever`,
@@ -145,37 +147,36 @@ Officer notes are excluded.
 
 ## Windows installer
 
-Run **ForeverRosterExportSetup.exe** and select **Install**. Setup includes the
-Python runtime, copies the Forever addon, and starts the companion in the
-background at setup and at future Windows sign-ins. The installer pre-fills the
-PATT guild, US region, and Normal ruleset. Use **Browse** if WoW isn't detected.
-Windows installations with more than one WoW account need an account selection.
+Run **ForeverRosterExportSetup.exe**. In GuildSync Setup, choose **Retail** or
+**Forever**, select the WoW folder and account, and choose the environment that
+issued the code. On a PC with both games, run the same Setup again for the
+second game and enter its code. Each WoW client has its own saved configuration,
+and one Windows sign-in task watches both. Setup can discover the installed
+WoW folder, or you can choose it with **Browse**. When several WoW accounts are
+present, choose the one used for that guild.
 
-Restart WoW once after installation. The JSON appears under
-`%LOCALAPPDATA%\PATT\ForeverRosterExport\forever-roster-latest.json` after a normal
-logout or game exit. Run Setup again to change the account or remove the Windows
-task and addon. Existing roster JSON and WoW saves are kept.
-
-Setup reuses an existing addon folder and preserves its configuration. If a file
-or broken link occupies the folder name, Setup saves that entry in a
-`ForeverRosterExport-backup-*` folder beside the addon before installing it.
+Setup installs **GuildSync Retail** or **GuildSync Forever** in the selected
+client. Retail Setup uses its own addon folder, so the established Retail
+**GuildSync** addon continues to handle its existing workflow. Forever Setup
+also installs its local roster exporter and reuses existing settings. It writes
+`forever-roster-latest.json` in `%LOCALAPPDATA%\PATT\ForeverRosterExport`. If a
+file or broken link occupies a managed addon folder, Setup backs up that entry
+before installing.
 
 ### Send public guild notes to the website
 
-1. In the portal, the Guild Leader opens **Admin → Player Manager**, expands
-   **Upload Key** on the intended player's card, selects the configured guild,
-   and chooses **Generate Key**. Share the pairing code
-   privately with that player.
-2. In Setup, choose the environment that issued the code. Paste it and select
-   **Install** within 24 hours of issuance. **Development** and **Production**
-   use only the pairing code. **Test** also requires its site's username and password.
-3. Restart WoW after setup. The addon requests the roster automatically on login
-   and retries while the guild roster becomes available, then captures
-   periodically during play. A normal logout, exit, or UI reload saves the
-   data for the sign-in companion to upload. Every readable public note is
-   saved under the configured guild and the game character ID. New exports
-   also include readable roster display names. Existing clients can submit
-   notes without display names.
+1. In **Admin → Player Manager**, the Guild Leader expands **Upload Key** for
+   the player, selects the correct game and guild, and chooses **Generate Key**.
+   Share that guild's code privately.
+2. In Setup, choose the matching WoW version and environment, paste the code,
+   and click **Install** within 24 hours of issuance. **Development** and
+   **Production** use only the pairing code. **Test** also requires its site
+   username and password.
+3. Restart that WoW client. The addon requests the roster automatically on
+   login and saves observations on logout, game exit or UI reload. The
+   background companion sends readable public guild notes. Retail verifies the
+   guild's home realm and region in addition to its name. Captures use the
+   exact roster character GUID. Officer notes and ranks are outside this upload.
 
 The uploader validates HTTPS using the operating system's trusted certificate
 authorities and hostname checks. Windows certificate and security updates
@@ -183,13 +184,13 @@ should be current before setup.
 
 Setup stores the installation credential in Windows Credential Manager under
 the Windows account that runs the companion. The same installer can be shared
-with other guild members. Each player can have one current key. For a replacement
+with other guild members. Each player can have one current key per guild. For a replacement
 installation, revoke the current key from the owner's **Upload Key** panel in
 Player Manager, then generate a new code. Existing
 active unassigned installations can be assigned to a player there.
 
-Open `last-upload.json` in the companion's output folder to see the website's
-completion time and counts for updated, unchanged, stale, and conflicting observations. Captured notes and upload activity are visible in **GuildSync Activity** below the three Player Manager columns. Verified character-to-site membership links are tracked independently. The
+Open `last-upload.json` for Forever or `retail-last-upload.json` for Retail in
+the companion's output folder to see the website completion time and counts for updated, unchanged, stale, and conflicting observations. Captured notes and upload activity are visible in **GuildSync Activity** below the three Player Manager columns. Verified character-to-site membership links are tracked independently. The
 receipt appears after the site's database transaction commits. If the website
 is unreachable or rate-limits a request, the watcher retries with increasing
 delays. The local JSON refresh continues. For persistent HTTP 401 responses,

@@ -180,7 +180,7 @@ Invite codes expire in 7 days. If it expires, click ✉ again.
 
 ---
 
-## Pairing and verifying Forever uploads
+## Pairing and verifying GuildSync uploads
 
 The Guild Leader opens **Admin → Player Manager**, finds the intended player
 (any guild rank), and expands **Upload Key** on that player's card. Select the
@@ -189,7 +189,8 @@ code is valid for 24 hours from issuance and pairs one installation. After the
 first successful pairing, that same installation can retry a lost response for
 up to 15 minutes, within the original deadline. The desktop upload credential
 remains valid until revoked. Each player can have one active key or pending
-pairing code.
+pairing code per configured guild. A player who uses both games gets a code
+for each guild and configures both with the same Windows installer.
 Use **Revoke Key** on the player card before issuing or assigning a replacement.
 An expired code can be replaced directly. A reinstall under the same Windows
 account can reuse the stored credential. Existing paired
@@ -198,8 +199,8 @@ intended player's card to associate one with that player. The association
 identifies the uploader and the key continues to authorize the entire configured
 guild. Deleting a player revokes their active keys.
 
-Before a guild's first upload, the approved guild setup must already identify
-the Forever game, region, and ruleset. Each paired installation uploads the
+Before a guild's first upload, configure its game, region, and ruleset.
+Retail guilds also require the actual home realm slug and use the live ruleset. Each paired installation uploads the
 guild's readable public notes. The importer persists every submitted note
 by guild and exact game character ID. Verified memberships remain the
 basis of the website identity projection. The **GuildSync Activity** section below the Discord, Players, and Characters
@@ -215,12 +216,14 @@ Test and an officer's Windows PC that can reach the intended HTTPS endpoint.
 Development Setup needs only the pairing code. Give the Test site credentials
 privately when validating on Test. Pair the [Windows installer](../companion_app/README.md#send-public-guild-notes-to-the-website),
 log in with the guild window closed, wait for the automatic roster capture,
-and log out normally. Confirm the import receipt in `last-upload.json` and
+and log out normally. Confirm the import receipt in `last-upload.json` for
+Forever or `retail-last-upload.json` for Retail, and
 compare the received count with the guild observations and the known
 membership's projected note. A receipt reports separately how many of the
 captured characters have yet to be linked. Verify a second device
-continues to work after revoking the first. In an isolated fixture with a
-same-named Retail character, confirm its note remains intact.
+continues to work after revoking the first. Check that revoking either game
+leaves the other paired and that the legacy Retail rank and officer-note data
+remain intact.
 
 The public route is `POST /api/guild-sync/forever-upload` on
 `uploads.pullallthethings.com`. Pairing and uploading use that one endpoint.

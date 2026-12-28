@@ -34,6 +34,9 @@ class NotesConnection:
 
 def load_device(device: dict) -> NotesConnection:
     scope = {field: device[field] for field in ("scope_key", "region", "ruleset")}
+    game = device.get("game", "forever")
+    if game == "retail":
+        scope.update(game=game, realm_slug=device["realm_slug"])
     url = validate_destination(device["url"], scope["scope_key"])
     secret = forever_pairing.read_secret(
         forever_pairing.device_target(url, device["installation_id"])
@@ -109,7 +112,12 @@ def upload_snapshot(export: dict, connection: NotesConnection) -> dict:
 def process_saved_notes(
     source: Path, receipt: Path, connection: NotesConnection, observed
 ):
-    data = LuaParser.parse_file(source, table_name="GuildSyncForeverDB")
+    table = (
+        "GuildSyncRetailDB"
+        if connection.scope.get("game") == "retail"
+        else "GuildSyncForeverDB"
+    )
+    data = LuaParser.parse_file(source, table_name=table)
     if file_stamp(source) != observed:
         return None
     result = upload_snapshot(data.get("lastExport") or {}, connection)
@@ -118,6 +126,7 @@ def process_saved_notes(
 
 
 def watch(source: Path, receipt: Path, connection: NotesConnection):
+    game = connection.scope.get("game", "forever").title()
     last_completed = None
     last_error = None
     delay = 15
@@ -139,7 +148,7 @@ def watch(source: Path, receipt: Path, connection: NotesConnection):
             reason = str(exc) if isinstance(exc, UploadRejected) else type(exc).__name__
             if reason != last_error:
                 print(
-                    f"Waiting for a saved Forever notes export or website receipt ({reason}).",
+                    f"Waiting for a saved {game} notes export or website receipt ({reason}).",
                     flush=True,
                 )
                 last_error = reason

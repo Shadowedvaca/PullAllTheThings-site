@@ -1,12 +1,12 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration forever_player_upload_keys.**
+> **Canonical schema reference — current through migration retail_guild_note_scopes.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
 ---
 
-## Scoped Forever public guild notes
+## Scoped Retail and Forever public guild notes
 
 Migration `forever_notes_scope` adds four tables under `guild_identity`. The `forever_rank_scope_merge` revision joins that history to Retail revision `0189`:
 
@@ -47,14 +47,21 @@ unassigned; historical issuance, pairing, revocation and receipt events are
 backfilled. Deleting a player revokes their active installations and clears
 the owner reference while preserving the audit history. Issuance and assignment
 serialize on the player row so each player can have one active key or unexpired
-pairing code. The installation UUID remains the stable identifier for uploads
+pairing code per guild. The installation UUID remains the stable identifier for uploads
 and receipts.
 
-Retail character rows and links remain in their legacy tables. Forever
-public-note observation does not confer account ownership, rank authority,
-or access to officer notes.
+The `retail_guild_note_scopes` revision adds the Retail guild's optional home
+realm slug and includes it in the scope uniqueness constraint. Retail scopes
+require that realm to issue a companion key. Same-named Retail guilds on
+distinct realms use separate scope keys. Existing scopes and keys retain their
+IDs and credentials. Downgrade stops if the data would violate the earlier
+realm-independent uniqueness rule.
 
-## Schema Overview (current through migration forever_player_upload_keys)
+Legacy Retail character rows, rank observations, and officer notes remain in
+their existing pipeline. Public-note imports use the guild scope and exact
+character GUID and only project onto separately verified scoped memberships.
+
+## Schema Overview (current through migration retail_guild_note_scopes)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 
