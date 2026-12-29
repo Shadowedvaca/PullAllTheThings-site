@@ -260,7 +260,7 @@ def test_watcher_detects_account_when_created(client, tmp_path, monkeypatch):
     ]
 
 
-def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
+def test_install_click_loads_guilds_and_installs_both_games_with_one_account(
     client, tmp_path, monkeypatch
 ):
     import sys
@@ -290,7 +290,7 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
         ),
     ]
     commands = {}
-    displayed_guilds = []
+    pairing_requests = []
     dialogs = []
     requested = []
 
@@ -303,9 +303,6 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
 
         def set(self, value):
             self.value = value
-
-        def trace_add(self, mode, callback):
-            self.callback = callback
 
     class Widget:
         def __init__(self, *args, **options):
@@ -320,9 +317,6 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
         def grid(self, **options):
             return None
 
-        def grid_remove(self):
-            return None
-
         def columnconfigure(self, *args, **options):
             return None
 
@@ -335,21 +329,6 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
         def bind(self, *_args):
             pass
 
-        def configure(self, **_options):
-            pass
-
-        def yview(self):
-            pass
-
-        def set(self):
-            pass
-
-        def insert(self, _index, value):
-            displayed_guilds.append(value)
-
-        def delete(self, *_args):
-            displayed_guilds.clear()
-
     class Window:
         def title(self, value):
             assert value == "GuildSync Setup"
@@ -358,6 +337,8 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
             return None
 
         def mainloop(self):
+            assert set(commands) == {"Browse…", "Install"}
+            assert not pairing_requests
             commands["Install"]()
 
         def destroy(self):
@@ -366,13 +347,8 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
     tkinter = ModuleType("tkinter")
     tkinter.Tk = Window
     tkinter.StringVar = Value
-    tkinter.Listbox = Widget
-    tkinter.END = "end"
     tkinter.ttk = SimpleNamespace(
-        **{
-            name: Widget
-            for name in ("Frame", "Label", "Entry", "Combobox", "Button", "Scrollbar")
-        }
+        **{name: Widget for name in ("Frame", "Label", "Entry", "Combobox", "Button")}
     )
     tkinter.filedialog = SimpleNamespace(askdirectory=lambda **options: "")
     tkinter.messagebox = SimpleNamespace(
@@ -391,7 +367,8 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
     )
 
     def pair(environment, code):
-        assert (environment, code) == ("Development", "issued-code")
+        assert not requested
+        pairing_requests.append((environment, code))
         return {
             "guilds": guilds,
             "url": "https://dev.pullallthethings.com/api/guild-sync/forever-upload",
@@ -406,7 +383,7 @@ def test_setup_loads_guilds_and_prefills_one_account_for_both_games(
         "forever": {"game": str(game), "shared": True},
     }
     assert requested[0]["device"]["guilds"] == guilds
-    assert "Retail | Website Retail Guild | US / senjin" in displayed_guilds
+    assert pairing_requests == [("Development", "issued-code")]
     assert "Setup is complete for Retail and Forever" in dialogs[0]
 
 

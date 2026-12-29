@@ -722,14 +722,6 @@ def setup_window():
         row=2, column=1, sticky="ew"
     )
 
-    label("Guilds from Player Manager", 3)
-    guild_list = tk.Listbox(panel, height=5, width=52, exportselection=False)
-    guild_list.grid(row=3, column=1, sticky="ew", pady=(6, 6))
-    scrollbar = ttk.Scrollbar(panel, orient="vertical", command=guild_list.yview)
-    scrollbar.grid(row=3, column=2, sticky="nsw", pady=(6, 6))
-    guild_list.configure(yscrollcommand=scrollbar.set)
-    guild_list.insert(tk.END, "Load guilds using your pairing code.")
-
     def browse(client):
         selected = filedialog.askdirectory(
             title=f"Choose the {client.title()} or World of Warcraft folder",
@@ -739,7 +731,7 @@ def setup_window():
             paths[client].set(selected)
             refresh_accounts()
 
-    for row, client in enumerate(("retail", "forever"), start=4):
+    for row, client in enumerate(("retail", "forever"), start=3):
         initial = profiles.get(client, {}).get("game") or detected_game(client)
         paths[client] = tk.StringVar(value=str(initial or ""))
         label(f"{client.title()} folder", row)
@@ -750,9 +742,9 @@ def setup_window():
             row=row, column=2, padx=(8, 0)
         )
 
-    label("WoW account", 6)
+    label("WoW account", 5)
     choices = ttk.Combobox(panel, textvariable=account)
-    choices.grid(row=6, column=1, sticky="ew")
+    choices.grid(row=5, column=1, sticky="ew")
 
     def refresh_accounts():
         by_game = []
@@ -798,27 +790,7 @@ def setup_window():
         else:
             raise ValueError("Enter the pairing code from Player Manager.")
         device, loaded_for = configuration, selection
-        guild_list.delete(0, tk.END)
-        for guild in device["guilds"]:
-            location = (
-                guild["realm_slug"] if guild["game"] == "retail" else guild["ruleset"]
-            )
-            guild_list.insert(
-                tk.END,
-                f"{guild['game'].title()} | {guild['guild_name']} | {guild['region'].upper()} / {location}",
-            )
         return device
-
-    def show_guilds():
-        try:
-            load_guilds()
-        except (OSError, ValueError) as exc:
-            guild_list.delete(0, tk.END)
-            messagebox.showerror(APP, str(exc), parent=window)
-
-    ttk.Button(panel, text="Load guilds", command=show_guilds).grid(
-        row=2, column=2, padx=(8, 0)
-    )
 
     def finish():
         try:
@@ -859,7 +831,7 @@ def setup_window():
         window.destroy()
 
     buttons = ttk.Frame(panel)
-    buttons.grid(row=7, columnspan=3, sticky="e", pady=(14, 0))
+    buttons.grid(row=6, columnspan=3, sticky="e", pady=(14, 0))
     if receipt.exists():
         ttk.Button(buttons, text="Remove All", command=uninstall).grid(
             row=0, column=0, padx=8

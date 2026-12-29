@@ -155,11 +155,11 @@ and can install either or both games under one Windows sign-in task.
 
 1. In **Admin → Player Manager**, expand **Upload Key** for the player, check
    each guild to include, and choose **Generate Key**. Share the code privately.
-2. In Setup, choose the issuing website environment, paste the code, and
-   click **Load guilds** within 24 hours. Setup displays the guild names and
-   identities supplied by the website, including Retail home realm. Confirm the
-   WoW account and game folders and click **Install** once. The public Setup
-   paths for Development and Production use the pairing credential.
+2. In Setup, choose the issuing website environment, paste the code, confirm
+   the WoW account and game folders, and click **Install** within 24 hours.
+   Setup validates the code and fetches the guild names and identities from the
+   website during installation, including the Retail home realm. Development
+   and Production use the pairing credential.
 3. Restart each installed WoW client when ready. The addon requests the roster
    automatically on login and saves observations on logout, game exit, or UI
    reload. The companion routes each public note capture to the authorized

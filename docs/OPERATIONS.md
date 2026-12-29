@@ -216,8 +216,8 @@ The standalone JSON roster is available independently.
 For the first end-to-end validation, use an approved fixture on Development
 and an officer's Windows PC that can reach the intended HTTPS endpoint.
 In the [Windows installer](../companion_app/README.md#windows-installer),
-select Development and load the configured guilds with one pairing code. Then
-log in with the guild window closed, wait for the automatic roster capture,
+select Development, paste the shared code, and click **Install**. Setup loads
+the configured guilds automatically. Then log in with the guild window closed, wait for the automatic roster capture,
 and log out normally. Confirm the import receipt in `last-upload.json` for
 Forever or `retail-last-upload.json` for Retail, and
 compare the received count with the guild observations and the known

@@ -12,7 +12,7 @@
 - Give each newly generated pairing code 24 hours for first-time use, then issue
   a revocable credential for website uploads.
 - Give each player one pairing code for the guilds selected in Player Manager.
-  Setup fetches guild names, regions, rulesets and Retail realms from the website.
+  Setup fetches guild names, regions, rulesets and Retail realms during installation.
   A single WoW account and environment apply to the Retail and Forever folders.
 - Show guild-specific receipts in the existing activity panel. Keep previously
   paired single-guild devices usable during the upgrade.
