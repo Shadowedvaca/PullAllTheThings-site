@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet
 def _make_pool(rows=None, fetchrow_side_effects=None):
     """Return a mock asyncpg pool whose acquire() context manager yields a mock conn."""
     conn = AsyncMock()
+    conn.transaction = MagicMock(return_value=AsyncMock())
     if fetchrow_side_effects:
         conn.fetchrow.side_effect = fetchrow_side_effects
     else:

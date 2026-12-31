@@ -8,6 +8,9 @@
 
 - Persist every readable public note by configured guild and exact game character ID, including unlinked characters.
 - Retry the automatic Forever notes capture when guild information arrives after login.
+- Preserve Retail character links and name history when Battle.net returns a new name
+  or realm for a known character ID. Skip and log conflicting identities.
+- Mark historical public guild-note fields deprecated in project metadata.
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Give each newly generated pairing code 24 hours for first-time use, then issue
   a revocable credential for website uploads.

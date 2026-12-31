@@ -8,6 +8,13 @@
 
 ## Scoped Retail and Forever public guild notes
 
+The public guild-note fields `guild_identity.wow_characters.guild_note`,
+`guild_identity.guild_memberships.public_note`, and
+`guild_identity.guild_note_observations.public_note` are deprecated.
+Their ORM metadata marks them as retained historical fields. The columns,
+stored values, receipts, and audit history are preserved while #120 validates
+the transition to Blizzard roster and Battle.net ownership data.
+
 Migration `forever_notes_scope` adds four tables under `guild_identity`. The `forever_rank_scope_merge` revision joins that history to Retail revision `0189`:
 
 - `guild_scopes` identifies a guild by game, region, and ruleset. Its optional

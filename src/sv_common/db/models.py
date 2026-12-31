@@ -959,7 +959,7 @@ class GuildMembership(Base):
     )
     verified_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     removed_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
-    public_note: Mapped[Optional[str]] = mapped_column(Text)
+    public_note: Mapped[Optional[str]] = mapped_column(Text, info={"deprecated": True})
     note_exported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     note_imported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
 
@@ -1041,7 +1041,7 @@ class GuildNoteObservation(Base):
     )
     character_key: Mapped[str] = mapped_column(String(80), primary_key=True)
     display_name: Mapped[Optional[str]] = mapped_column(String(151))
-    public_note: Mapped[str] = mapped_column(Text)
+    public_note: Mapped[str] = mapped_column(Text, info={"deprecated": True})
     exported_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
     imported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
 
@@ -1100,7 +1100,7 @@ class WowCharacter(Base):
         Integer, ForeignKey("common.guild_ranks.id")
     )
     last_login_timestamp: Mapped[Optional[int]] = mapped_column(BigInteger)
-    guild_note: Mapped[Optional[str]] = mapped_column(Text)
+    guild_note: Mapped[Optional[str]] = mapped_column(Text, info={"deprecated": True})
     officer_note: Mapped[Optional[str]] = mapped_column(Text)
     addon_last_seen: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     blizzard_last_sync: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))

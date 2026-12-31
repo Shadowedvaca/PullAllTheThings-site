@@ -12,6 +12,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
+import asyncpg
 import httpx
 
 from sv_common.config_cache import get_site_config
@@ -159,6 +160,104 @@ async def _refresh_token(pool, player_id: int, row, now: datetime) -> str | None
     return new_access_token
 
 
+async def _upsert_retail_character(
+    conn: asyncpg.Connection,
+    name: str,
+    realm: str,
+    level: int,
+    class_id: int | None,
+    blizzard_id: int | None,
+    race: str | None,
+) -> tuple[int, bool] | None:
+    """Prefer the existing stable ID and hold any conflicting identity."""
+    stable = None
+    if blizzard_id:
+        stable = await conn.fetchrow(
+            """SELECT id, character_name, realm_slug
+               FROM guild_identity.wow_characters WHERE blizzard_character_id = $1
+               FOR UPDATE""",
+            blizzard_id,
+        )
+
+    if stable is not None:
+        char_id = stable["id"]
+        if (stable["character_name"], stable["realm_slug"]) != (name, realm):
+            occupied = await conn.fetchval(
+                """SELECT id FROM guild_identity.wow_characters
+                   WHERE LOWER(character_name) = LOWER($1)
+                     AND LOWER(realm_slug) = LOWER($2) AND id <> $3""",
+                name,
+                realm,
+                char_id,
+            )
+            if occupied is not None:
+                logger.warning(
+                    "Battle.net name conflict for character ID %s; skipping link",
+                    blizzard_id,
+                )
+                return None
+
+            await conn.execute(
+                """INSERT INTO guild_identity.character_name_history
+                   (wow_character_id, character_name, realm_slug)
+                   VALUES ($1, $2, $3)""",
+                char_id,
+                stable["character_name"],
+                stable["realm_slug"],
+            )
+
+        await conn.execute(
+            """UPDATE guild_identity.wow_characters SET
+                   character_name = $2, realm_slug = $3,
+                   realm_name = CASE WHEN realm_slug = $3::varchar THEN realm_name ELSE NULL END,
+                   level = $4, class_id = COALESCE($5, class_id),
+                   race = COALESCE($6, race), removed_at = NULL
+               WHERE id = $1""",
+            char_id,
+            name,
+            realm,
+            level,
+            class_id,
+            race,
+        )
+        return char_id, False
+
+    existing = await conn.fetchrow(
+        """SELECT id FROM guild_identity.wow_characters
+           WHERE character_name = $1 AND realm_slug = $2""",
+        name,
+        realm,
+    )
+    row = await conn.fetchrow(
+        """INSERT INTO guild_identity.wow_characters
+           (character_name, realm_slug, level, class_id, blizzard_character_id, in_guild, race)
+           VALUES ($1, $2, $3, $4, $5, FALSE, $6)
+           ON CONFLICT (character_name, realm_slug) DO UPDATE SET
+               level = EXCLUDED.level,
+               class_id = COALESCE(EXCLUDED.class_id, wow_characters.class_id),
+               blizzard_character_id = COALESCE(EXCLUDED.blizzard_character_id,
+                                                wow_characters.blizzard_character_id),
+               race = COALESCE(EXCLUDED.race, wow_characters.race),
+               removed_at = NULL
+           WHERE wow_characters.blizzard_character_id IS NULL
+              OR EXCLUDED.blizzard_character_id IS NULL
+              OR wow_characters.blizzard_character_id = EXCLUDED.blizzard_character_id
+           RETURNING id""",
+        name,
+        realm,
+        level,
+        class_id,
+        blizzard_id,
+        race,
+    )
+    if row is None:
+        logger.warning(
+            "Battle.net ID conflict for character ID %s; skipping link", blizzard_id
+        )
+        return None
+    return row["id"], existing is None
+
+
 async def sync_bnet_characters(pool, player_id: int, access_token: str) -> dict:
     """
     Fetch the character list for a player's Battle.net account and upsert
@@ -193,7 +292,7 @@ async def sync_bnet_characters(pool, player_id: int, access_token: str) -> dict:
 
     wow_accounts = data.get("wow_accounts", [])
 
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction():
         for account in wow_accounts:
             for char_data in account.get("characters", []):
                 realm_slug = char_data.get("realm", {}).get("slug", "")
@@ -209,22 +308,6 @@ async def sync_bnet_characters(pool, player_id: int, access_token: str) -> dict:
                     skipped += 1
                     continue
 
-                # Check if character already exists in wow_characters.
-                # Prefer matching by stable Blizzard character ID so renames are detected.
-                existing_char = None
-                if blizzard_character_id:
-                    existing_char = await conn.fetchrow(
-                        """SELECT id FROM guild_identity.wow_characters
-                           WHERE blizzard_character_id = $1""",
-                        blizzard_character_id,
-                    )
-                if existing_char is None:
-                    existing_char = await conn.fetchrow(
-                        """SELECT id FROM guild_identity.wow_characters
-                           WHERE character_name = $1 AND realm_slug = $2""",
-                        char_name, realm_slug,
-                    )
-
                 class_name = char_data.get("playable_class", {}).get("name", "")
                 race = char_data.get("playable_race", {}).get("name") or None
 
@@ -237,30 +320,19 @@ async def sync_bnet_characters(pool, player_id: int, access_token: str) -> dict:
                     )
                     class_id = class_row["id"] if class_row else None
 
-                is_new_char = existing_char is None
-
-                # Upsert into wow_characters using the character's actual realm slug.
-                # New rows get in_guild=FALSE; existing rows keep their in_guild value
-                # (guild roster sync is responsible for setting in_guild=TRUE).
-                # blizzard_character_id stored for stable rename/transfer tracking.
-                char_row = await conn.fetchrow(
-                    """INSERT INTO guild_identity.wow_characters
-                       (character_name, realm_slug, level, class_id, blizzard_character_id, in_guild, race)
-                       VALUES ($1, $2, $3, $4, $5, FALSE, $6)
-                       ON CONFLICT (character_name, realm_slug) DO UPDATE SET
-                           level = EXCLUDED.level,
-                           class_id = COALESCE(EXCLUDED.class_id,
-                                               guild_identity.wow_characters.class_id),
-                           blizzard_character_id = COALESCE(EXCLUDED.blizzard_character_id,
-                                                            guild_identity.wow_characters.blizzard_character_id),
-                           race = COALESCE(EXCLUDED.race, guild_identity.wow_characters.race),
-                           removed_at = NULL
-                           -- in_guild is intentionally NOT updated on conflict:
-                           -- if the char is already in the guild roster (TRUE), keep it TRUE
-                       RETURNING id""",
-                    char_name, realm_slug, level, class_id, blizzard_character_id, race,
+                character = await _upsert_retail_character(
+                    conn,
+                    char_name,
+                    realm_slug,
+                    level,
+                    class_id,
+                    blizzard_character_id,
+                    race,
                 )
-                char_id = char_row["id"]
+                if character is None:
+                    skipped += 1
+                    continue
+                char_id, is_new_char = character
 
                 if is_new_char:
                     new_characters += 1
