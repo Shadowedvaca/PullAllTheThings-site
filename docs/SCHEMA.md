@@ -1,6 +1,6 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration shared_guildsync_pairing.**
+> **Canonical schema reference — current through migration scoped_blizzard_identity.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
@@ -79,7 +79,33 @@ Legacy Retail character rows, rank observations, and officer notes remain in
 their existing pipeline. Public-note imports use the guild scope and exact
 character GUID and only project onto separately verified scoped memberships.
 
-## Schema Overview (current through migration shared_guildsync_pairing)
+## API-backed character identity and guild rank
+
+Migration `scoped_blizzard_identity` extends the scoped character and
+membership tables and adds verified Battle.net ownership. The character game
+type accepts Retail, Classic, and Forever. #120 integrates the Retail and
+Forever APIs.
+
+- `scoped_characters.name` is Blizzard's `name`. `surname` is optional.
+  The existing `character_name` field is the display name, which joins both
+  parts with a single space when a surname is present. Retail API identities
+  have a character realm. Forever API identities have a ruleset.
+- Blizzard character IDs are unique within the game, region, ruleset and
+  realm. The separate `source_key` still identifies legacy client records.
+  Historical rows keep their original display names and have no inferred
+  provider name parts or ownership.
+- `guild_memberships.roster_rank` stores the actual Blizzard rank index.
+  `rank_observed_at` records when the roster supplied it. Both may be empty
+  on historical memberships. These ranks are specific to the guild.
+- `scoped_character_ownership` links a scoped character to the Battle.net
+  account that verified it. The account belongs to the platform player.
+  Deleting or replacing a linked account removes its ownership evidence.
+
+Downgrade raises an error if dropping the added fields or table would discard
+scoped data. Preserve the verified deployment backup for rollback. Public-note
+fields and existing Retail links are preserved.
+
+## Schema Overview (current through migration scoped_blizzard_identity)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 

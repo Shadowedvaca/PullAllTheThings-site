@@ -11,6 +11,8 @@
 - Preserve Retail character links and name history when Battle.net returns a new name
   or realm for a known character ID. Skip and log conflicting identities.
 - Mark historical public guild-note fields deprecated in project metadata.
+- Add scoped storage for Blizzard character name parts and IDs, observed guild
+  ranks, and verified Battle.net ownership.
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Give each newly generated pairing code 24 hours for first-time use, then issue
   a revocable credential for website uploads.
@@ -37,6 +39,8 @@
   receipt attribution, durable guild-wide note observations, player assignment,
   and installation audit events. Add home-realm identity for paired Retail guilds
   and grant one installation access to its selected guilds.
+- Apply `scoped_blizzard_identity` to prepare Retail and Forever roster and
+  ownership sync. Existing guild notes and Retail links are retained.
 - Configure the dedicated Nginx endpoint and its HTTPS hostname before
   enabling uploads. See the deployment runbook.
 
