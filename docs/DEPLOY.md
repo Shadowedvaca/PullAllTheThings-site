@@ -114,7 +114,7 @@ Three environments on **three separate servers**. Dev and test are shared CX23 n
 └── ...
 ```
 
-- `guild-portal-app-prod-1` / `guild-portal-db-prod-1` — port 8100
+- `guild-portal-app-prod-1` / `guild-portal-db-prod-1` — host loopback port 8100
 - Nginx proxies `pullallthethings.com` → 8100
 
 ```bash
@@ -144,8 +144,8 @@ docker compose -f /opt/guild-portal/docker-compose.guild.yml restart app-prod
 └── ...
 ```
 
-- Service names: `app`, `db` — port 8100
-- Nginx proxies `dev.pullallthethings.com` → 8100 (behind htpasswd auth)
+- Service names: `app`, `db` — host loopback port 8100
+- Nginx proxies `dev.pullallthethings.com` → 8100. See the upload ingress below.
 
 ```bash
 ssh my-web-apps-dev
@@ -173,6 +173,66 @@ docker compose -f /opt/guild-portal/docker-compose.test.yml logs app -f
 ```
 
 ---
+
+## Forever upload ingress
+
+The Windows Production target is
+`https://uploads.pullallthethings.com/api/guild-sync/forever-upload`.
+The historical route name remains in place for existing Forever installers and
+also accepts the game-specific Retail public-note payload. Development and
+Test use the same path on their own hostnames. The apps bind
+to host loopback, and the databases stay on the Docker network.
+
+For Development, use the
+[Development vhost](../deploy/nginx/dev.pullallthethings.com.conf). Only the exact
+HTTPS `POST /api/guild-sync/forever-upload` uses pairing and device credentials
+in place of the shared site password. Nginx applies body, rate, and connection
+limits and strips site auth and cookies from that request. The portal, other
+API paths and static assets still require the existing site password. Test
+continues to require its site password for uploads.
+
+To activate an approved gateway change, back up the active Development vhost
+outside the enabled configuration directory, preserve its other locations,
+validate with `nginx -t`, then reload. Confirm an upload without a device key
+gets the app's HTTP 401 and that portal requests still get the Nginx Basic
+challenge. Restore the saved vhost and validate and reload it to roll back
+the route exception.
+
+For an approved Production rollout, use
+[`deploy/nginx/uploads.pullallthethings.com.conf`](../deploy/nginx/uploads.pullallthethings.com.conf)
+with the existing [Production portal vhost](../deploy/nginx/pullallthething.com.conf).
+The upload vhost forwards only the exact POST path. The main vhost denies both
+Forever upload prefixes. Follow the DNS and deployment owner approval process.
+Provision the upload hostname's TLS certificate with the approved certificate
+process before enabling its vhost. Validate the effective Nginx configuration
+with `nginx -t` before reload. Ensure no older/default vhost forwards the
+upload prefixes and test from outside on IPv4 and IPv6 where configured.
+Do not publish the app or database port through the firewall.
+
+After the hardened gateway is ready, set `FOREVER_UPLOAD_URL` in the approved
+environment configuration to the exact HTTPS URL above. The app uses the
+configured hostname and path to admit uploads. An empty value disables
+pairing and uploads. Development and Test configure their own hostnames in
+Compose.
+
+For an approved Retail setup, provision a `guild_identity.guild_scopes` row
+with a distinct `scope_key`, `game=retail`, `ruleset=live`, the confirmed guild
+name and region, and its canonical home `realm_slug`. Leave the private notes
+key unset for this paired import. The legacy Retail integration has its own
+configuration. Verify receipt isolation with independently paired guilds.
+
+Verify HTTPS, a 401 for the upload POST without a device credential, a 405 for
+GET on the upload route, a denial on the main hostname, and external denial
+of direct app and database connections. Verify request size and rate behavior
+in an isolated gateway or approved non-production test. Smoke checks in
+Production must avoid writing synthetic data to the guild.
+
+For a quick rollback, disable the upload route at Nginx. The ordinary website
+and local JSON exporter continue to function. Clear `FOREVER_UPLOAD_URL` in
+the app configuration at the next authorized restart to disable both pairing
+and upload admission. Preserve import receipts and revoke any affected keys
+from the portal before re-enabling. A destructive schema rollback uses the
+verified backup and owner authorization process.
 
 ## Known Deploy Quirks
 

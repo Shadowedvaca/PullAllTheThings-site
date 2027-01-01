@@ -1,12 +1,119 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration 0188.**
+> **Canonical schema reference — current through migration scoped_ownership_conflicts.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
 ---
 
-## Schema Overview (current through migration 0188)
+## Scoped Retail and Forever public guild notes
+
+The public guild-note fields `guild_identity.wow_characters.guild_note`,
+`guild_identity.guild_memberships.public_note`, and
+`guild_identity.guild_note_observations.public_note` are deprecated.
+Their ORM metadata marks them as retained historical fields. The columns,
+stored values, receipts, and audit history are preserved while #120 validates
+the transition to Blizzard roster and Battle.net ownership data.
+
+Migration `forever_notes_scope` adds four tables under `guild_identity`. The `forever_rank_scope_merge` revision joins that history to Retail revision `0189`:
+
+- `guild_scopes` identifies a guild by game, region, and ruleset. Its optional
+  upload-key digest is used by the private Forever diagnostic routes.
+- `scoped_characters` stores the game-specific character identity, including
+  the exact client character key within a game, region and ruleset.
+- `guild_memberships` connects guilds and characters. The notes importer
+  projects the latest public note and timestamps onto a verified, current
+  membership whose character scope matches the guild.
+- `guild_note_imports` records terminal outcomes by guild and payload digest.
+  Repeated uploads return the original completion. Older observations and
+  conflicting observations with the same timestamp preserve the stored note.
+
+The additive `forever_upload_devices` migration creates
+`forever_upload_installations` and links new paired receipts to the
+installation that first committed the import. Pairing and device secrets
+are stored as digests. Installation records track expiry, issuance, pairing,
+revocation, and bounded upload rates. A newly issued code has a 24-hour first-use
+deadline. First pairing shortens the same-installation retry window to the earlier
+of that deadline or 15 minutes after pairing. Upload credentials remain valid
+until revoked. Older receipts keep a null installation reference.
+
+The `forever_guild_note_observations` migration adds the guild-wide latest
+public-note table keyed by guild and exact client character ID. Every
+readable submitted note is retained, including those without a verified
+membership. Optional observed display names are presentation metadata.
+Existing committed membership notes are backfilled with their timestamps.
+A new receipt contract distinguishes captured updates from unlinked
+identities and lets a previously filtered payload be replayed once to
+recover its observations while retaining its original receipt.
+
+The additive `forever_player_upload_keys` revision adds the optional
+`assigned_player_id` foreign key to each installation and the
+`forever_upload_events` audit table. Events preserve the player-name snapshot,
+actor ID and optional import receipt. Existing installations remain active and
+unassigned; historical issuance, pairing, revocation and receipt events are
+backfilled. Deleting a player revokes their active installations and clears
+the owner reference while preserving the audit history. Issuance and assignment
+serialize on the player row so each player can have one active key or unexpired
+pairing code per guild. The installation UUID remains the stable identifier for uploads
+and receipts.
+
+The `retail_guild_note_scopes` revision adds the Retail guild's optional home
+realm slug and includes it in the scope uniqueness constraint. Retail scopes
+require that realm to issue a companion key. Same-named Retail guilds on
+distinct realms use separate scope keys. Existing scopes and keys retain their
+IDs and credentials. Downgrade stops if the data would violate the earlier
+realm-independent uniqueness rule.
+
+The `shared_guildsync_pairing` revision adds
+`guildsync_installation_guilds`, a many-to-many grant table between installations
+and configured guilds. A shared installation has a null legacy `guild_id` and
+one grant row per approved guild. A preexisting single-guild credential keeps
+its original `guild_id` and authorization. Pairing and configuration expose only
+the granted guild metadata. Each upload is authorized by both credential and
+guild grant, and audit events with receipts use the receipt's guild. Issuance
+locks the player row so a new shared key cannot coexist with another current
+key on that player. Revocation disables the full installation. Downgrade
+requires a database with no shared installations so stored grants are preserved.
+
+Legacy Retail character rows, rank observations, and officer notes remain in
+their existing pipeline. Public-note imports use the guild scope and exact
+character GUID and only project onto separately verified scoped memberships.
+
+## API-backed character identity and guild rank
+
+Migration `scoped_blizzard_identity` extends the scoped character and
+membership tables and adds verified Battle.net ownership. The character game
+type accepts Retail, Classic, and Forever. #120 integrates the Retail and
+Forever APIs.
+
+- `scoped_characters.name` is Blizzard's `name`. `surname` is optional.
+  The existing `character_name` field is the display name, which joins both
+  parts with a single space when a surname is present. Retail API identities
+  have a character realm. Forever API identities have a ruleset.
+- Blizzard character IDs are unique within the game, region, ruleset and
+  realm. The separate `source_key` still identifies legacy client records.
+  Historical rows keep their original display names and have no inferred
+  provider name parts or ownership.
+- `guild_memberships.roster_rank` stores the actual Blizzard rank index.
+  `rank_observed_at` records when the roster supplied it. Both may be empty
+  on historical memberships. These ranks are specific to the guild.
+- `scoped_character_ownership` links a scoped character to the Battle.net
+  account that verified it. The account belongs to the platform player.
+  Deleting or replacing a linked account removes its ownership evidence.
+  The scoped_ownership_conflicts revision adds an optional conflicted_at time.
+  Competing Battle.net accounts leave the existing record in dispute.
+  A disputed row never counts as verified and is retained for review until
+  the original account is unlinked or a successful refresh removes its claim.
+
+Roster attempts use guild_identity.sync_log with source scoped_roster and the
+configured scope key in rank_guild. Held attempts describe provider, completeness
+or scope failures while keeping the last accepted roster available for inspection.
+
+Downgrade raises an error if dropping the added fields or table would discard
+scoped data. Preserve the verified deployment backup for rollback. Public-note
+fields and existing Retail links are preserved.
+
+## Schema Overview (current through migration scoped_ownership_conflicts)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 

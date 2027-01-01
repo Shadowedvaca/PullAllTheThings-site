@@ -1,0 +1,7 @@
+## Interface: 120107
+## Title: GuildSync Retail
+## Notes: Exports public guild notes for the GuildSync companion
+## Version: 1.0
+## SavedVariables: GuildSyncRetailDB
+
+GuildSyncRetail.lua

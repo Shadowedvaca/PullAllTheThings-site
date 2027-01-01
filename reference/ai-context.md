@@ -32,7 +32,10 @@ The application runs in Docker behind Nginx. Development, test, and production
 are isolated server/database environments. The entrypoint applies Alembic
 migrations before starting Uvicorn. Environment and promotion semantics are
 owned by `reference/development-and-release.md`; operational inventory and
-server-specific cautions live in `docs/DEPLOY.md` and `docs/BACKUPS.md`.
+server-specific cautions live in `docs/DEPLOY.md` and `docs/BACKUPS.md`. The
+[dedicated Forever upload ingress](../docs/DEPLOY.md#forever-upload-ingress)
+describes the public Windows companion route and its private application and
+database boundaries.
 
 ## Technology and integrations
 

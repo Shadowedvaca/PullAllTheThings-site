@@ -218,3 +218,13 @@ records significantly longer than the stated TTL.
 The `/etc/hosts` fix is the correct permanent solution because it removes the
 dependency on external DNS for the server's self-resolution entirely. No amount of
 DNS propagation debugging matters once the `/etc/hosts` entry is in place.
+
+
+## Forever upload hostname
+
+When the dedicated gateway is enabled, include
+`uploads.pullallthethings.com` in the approved DNS and certificate cutover.
+It uses its own Nginx vhost and certificate. Verify the exact upload route and
+confirm the regular portal hostname still rejects it. See
+[Forever upload ingress](DEPLOY.md#forever-upload-ingress) for the public edge
+checks and disable switch.

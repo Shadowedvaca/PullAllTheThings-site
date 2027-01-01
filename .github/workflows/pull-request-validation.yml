@@ -87,6 +87,9 @@ jobs:
           bash -n scripts/reproduce_legacy_database_identity.sh
           python scripts/validate_deployment_controls.py
 
+      - name: Verify the Forever HTTPS upload gateway
+        run: python scripts/validate_forever_upload_ingress.py
+
       - name: Validate release contract
         run: python scripts/validate_release.py
 
@@ -152,6 +155,8 @@ jobs:
           luac5.1 -p wow_addon/ForeverRosterExport/Config.lua
           luac5.1 -p wow_addon/ForeverRosterExport/ForeverRosterExport.lua
           lua5.1 tests/lua/test_forever_roster_export.lua
+          luac5.1 -p wow_addon/GuildSyncForever/GuildSyncForever.lua
+          lua5.1 tests/lua/test_guildsync_forever.lua
 
       - name: Run full test suite with overall coverage gate
         run: |

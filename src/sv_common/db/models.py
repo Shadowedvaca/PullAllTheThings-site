@@ -20,6 +20,7 @@ guild_identity schema: roles, classes, specializations, players,
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Optional
+from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
@@ -39,7 +40,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID as PgUUID
 
 
 class Base(DeclarativeBase):
@@ -900,6 +901,239 @@ class DiscordUser(Base):
     player: Mapped[Optional["Player"]] = relationship(back_populates="discord_user")
 
 
+class GuildScope(Base):
+    """Configured guild identity within a game and ruleset."""
+
+    __tablename__ = "guild_scopes"
+    __table_args__ = (
+        UniqueConstraint(
+            "game", "region", "ruleset", "guild_name", "realm_slug",
+            name="uq_guild_scopes_name_realm", postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "realm_slug IS NULL OR (game = 'retail' AND ruleset = 'live' AND realm_slug ~ '^[a-z0-9][a-z0-9-]{0,63}$')",
+            name="ck_guild_scopes_retail_realm",
+        ),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scope_key: Mapped[str] = mapped_column(String(100), unique=True)
+    game: Mapped[str] = mapped_column(String(30))
+    region: Mapped[str] = mapped_column(String(16))
+    ruleset: Mapped[str] = mapped_column(String(64))
+    guild_name: Mapped[str] = mapped_column(String(100))
+    realm_slug: Mapped[Optional[str]] = mapped_column(String(64))
+    notes_key_digest: Mapped[Optional[str]] = mapped_column(String(64))
+
+
+class ScopedCharacter(Base):
+    """Character identity scoped to the game, region, realm, and ruleset."""
+
+    __tablename__ = "scoped_characters"
+    __table_args__ = (
+        UniqueConstraint(
+            "game", "region", "ruleset", "source_key",
+            name="scoped_characters_game_region_ruleset_source_key_key",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "game IN ('retail', 'classic', 'forever')", name="ck_scoped_character_game"
+        ),
+        CheckConstraint(
+            """blizzard_character_id IS NULL OR (
+                blizzard_character_id > 0
+                AND name IS NOT NULL AND length(btrim(name)) > 0
+                AND (surname IS NULL OR length(btrim(surname)) > 0)
+                AND (game <> 'retail' OR (
+                    realm_slug IS NOT NULL AND ruleset IS NULL AND surname IS NULL
+                ))
+                AND (game <> 'forever' OR (ruleset IS NOT NULL AND realm_slug IS NULL))
+                AND character_name = concat_ws(' ', name, surname)
+            )""",
+            name="ck_scoped_character_blizzard_fields",
+        ),
+        Index(
+            "uq_scoped_character_blizzard_id",
+            "game", "region", "ruleset", "realm_slug", "blizzard_character_id",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+            postgresql_where=text("blizzard_character_id IS NOT NULL"),
+        ),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    game: Mapped[str] = mapped_column(String(30))
+    region: Mapped[str] = mapped_column(String(16))
+    ruleset: Mapped[Optional[str]] = mapped_column(String(64))
+    source_key: Mapped[str] = mapped_column(String(80))
+    name: Mapped[Optional[str]] = mapped_column(String(75))
+    surname: Mapped[Optional[str]] = mapped_column(String(75))
+    character_name: Mapped[str] = mapped_column(String(151))
+    realm_name: Mapped[Optional[str]] = mapped_column(String(100))
+    realm_slug: Mapped[Optional[str]] = mapped_column(String(64))
+    blizzard_character_id: Mapped[Optional[int]] = mapped_column(BigInteger)
+
+
+class GuildMembership(Base):
+    """Guild membership, observed rank, and historical public note."""
+
+    __tablename__ = "guild_memberships"
+    __table_args__ = (
+        CheckConstraint(
+            """(roster_rank IS NULL AND rank_observed_at IS NULL)
+            OR (roster_rank IS NOT NULL AND roster_rank >= 0 AND rank_observed_at IS NOT NULL)""",
+            name="ck_guild_membership_roster_rank",
+        ),
+        {"schema": "guild_identity"},
+    )
+
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.guild_scopes.id"), primary_key=True
+    )
+    character_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.scoped_characters.id"), primary_key=True
+    )
+    verified_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    removed_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    roster_rank: Mapped[Optional[int]] = mapped_column(Integer)
+    rank_observed_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    public_note: Mapped[Optional[str]] = mapped_column(Text, info={"deprecated": True})
+    note_exported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    note_imported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+
+
+class ScopedCharacterOwnership(Base):
+    """Battle.net verification for a scoped character."""
+
+    __tablename__ = "scoped_character_ownership"
+    __table_args__ = (
+        Index("ix_scoped_character_ownership_account", "battlenet_account_id"),
+        {"schema": "guild_identity"},
+    )
+
+    character_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.scoped_characters.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    battlenet_account_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.battlenet_accounts.id", ondelete="CASCADE"),
+    )
+    verified_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    conflicted_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+
+
+class ForeverUploadInstallation(Base):
+    """Independently revocable upload credential and pairing state."""
+
+    __tablename__ = "forever_upload_installations"
+    __table_args__ = (
+        Index("ix_forever_upload_installations_guild_id", "guild_id"),
+        Index("ix_forever_upload_installations_player", "assigned_player_id"),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    guild_id: Mapped[Optional[int]] = mapped_column(ForeignKey("guild_identity.guild_scopes.id"))
+    label: Mapped[str] = mapped_column(String(80))
+    assigned_player_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("guild_identity.players.id", ondelete="SET NULL")
+    )
+    created_by: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+    pairing_digest: Mapped[Optional[str]] = mapped_column(String(64))
+    pairing_expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    credential_digest: Mapped[Optional[str]] = mapped_column(String(64))
+    paired_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    last_upload_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    window_started_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+    window_uploads: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+class GuildSyncInstallationGuild(Base):
+    """One administrator-approved guild for a shared pairing."""
+
+    __tablename__ = "guildsync_installation_guilds"
+    __table_args__ = {"schema": "guild_identity"}
+
+    installation_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True),
+        ForeignKey("guild_identity.forever_upload_installations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.guild_scopes.id"), primary_key=True
+    )
+
+
+class ForeverUploadEvent(Base):
+    """Audit history for a paired GuildSync installation."""
+
+    __tablename__ = "forever_upload_events"
+    __table_args__ = (
+        Index("ix_forever_upload_events_recent", "occurred_at", "id"),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    installation_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("guild_identity.forever_upload_installations.id")
+    )
+    event_type: Mapped[str] = mapped_column(String(20))
+    occurred_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+    player_id: Mapped[Optional[int]] = mapped_column(Integer)
+    player_name: Mapped[Optional[str]] = mapped_column(String(255))
+    actor_player_id: Mapped[Optional[int]] = mapped_column(Integer)
+    receipt_id: Mapped[Optional[int]] = mapped_column(ForeignKey("guild_identity.guild_note_imports.id"))
+    detail: Mapped[Optional[str]] = mapped_column(String(80))
+
+
+class GuildNoteObservation(Base):
+    """Latest public note observed for one exact guild and game character key."""
+
+    __tablename__ = "guild_note_observations"
+    __table_args__ = {"schema": "guild_identity"}
+
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guild_identity.guild_scopes.id"), primary_key=True
+    )
+    character_key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    display_name: Mapped[Optional[str]] = mapped_column(String(151))
+    public_note: Mapped[str] = mapped_column(Text, info={"deprecated": True})
+    exported_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    imported_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
+
+
+class GuildNoteImport(Base):
+    """Completed, replay-safe evidence for an isolated guild notes upload."""
+
+    __tablename__ = "guild_note_imports"
+    __table_args__ = (
+        UniqueConstraint("guild_id", "payload_digest"),
+        Index("ix_guild_note_imports_completed", "guild_id", "completed_at"),
+        {"schema": "guild_identity"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    guild_id: Mapped[int] = mapped_column(ForeignKey("guild_identity.guild_scopes.id"))
+    installation_id: Mapped[Optional[UUID]] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("guild_identity.forever_upload_installations.id")
+    )
+    payload_digest: Mapped[str] = mapped_column(String(64))
+    exported_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    roster_source: Mapped[str] = mapped_column(String(20))
+    received: Mapped[int] = mapped_column(Integer)
+    updated: Mapped[int] = mapped_column(Integer)
+    unchanged: Mapped[int] = mapped_column(Integer)
+    unmatched: Mapped[int] = mapped_column(Integer)
+    unlinked: Mapped[Optional[int]] = mapped_column(Integer)
+    stale: Mapped[int] = mapped_column(Integer)
+    conflicting: Mapped[int] = mapped_column(Integer)
+    completed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+
+
 class WowCharacter(Base):
     """WoW character from guild roster (Blizzard API + GuildSync addon)."""
 
@@ -926,7 +1160,7 @@ class WowCharacter(Base):
         Integer, ForeignKey("common.guild_ranks.id")
     )
     last_login_timestamp: Mapped[Optional[int]] = mapped_column(BigInteger)
-    guild_note: Mapped[Optional[str]] = mapped_column(Text)
+    guild_note: Mapped[Optional[str]] = mapped_column(Text, info={"deprecated": True})
     officer_note: Mapped[Optional[str]] = mapped_column(Text)
     addon_last_seen: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
     blizzard_last_sync: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))

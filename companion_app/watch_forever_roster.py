@@ -21,7 +21,17 @@ _ORIGIN = "forever-roster-export"
 
 
 def build_snapshot(data, *, guild, region, ruleset, include_member_notes=False):
-    export = data.get("lastExport") if isinstance(data, dict) else None
+    export = None
+    if isinstance(data, dict):
+        exports = data.get("exportsByGuild") or [data.get("lastExport")]
+        export = next(
+            (
+                item
+                for item in reversed(exports)
+                if isinstance(item, dict) and item.get("guildName") == guild
+            ),
+            data.get("lastExport"),
+        )
     if (
         not isinstance(export, dict)
         or type(export.get("version")) is not int

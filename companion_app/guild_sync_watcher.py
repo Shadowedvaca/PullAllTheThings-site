@@ -19,8 +19,10 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from threading import Lock
+from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 from dotenv import load_dotenv
@@ -29,8 +31,10 @@ from watchdog.observers import Observer
 
 if __package__:
     from .saved_variables import LuaParser
+    from .forever_notes_client import forever_payload as scoped_forever_payload, matching_receipt
 else:
     from saved_variables import LuaParser
+    from forever_notes_client import forever_payload as scoped_forever_payload, matching_receipt
 
 # Load config
 load_dotenv()
@@ -46,7 +50,15 @@ POLL_INTERVAL = int(os.getenv("POLL_INTERVAL", "30"))
 DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 
 # File to watch
-TARGET_FILE = "GuildSync.lua"
+PROFILE = os.getenv("GUILD_SYNC_PROFILE", "retail").strip().lower()
+TARGET_FILE = "GuildSyncForever.lua" if PROFILE == "forever" else "GuildSync.lua"
+FOREVER_HTTP_USER = os.getenv("GUILD_SYNC_HTTP_USER", "")
+FOREVER_HTTP_PASSWORD = os.getenv("GUILD_SYNC_HTTP_PASSWORD", "")
+FOREVER_SCOPE = {
+    "scope_key": os.getenv("GUILD_SYNC_FOREVER_GUILD", "").strip(),
+    "region": os.getenv("GUILD_SYNC_FOREVER_REGION", "").strip(),
+    "ruleset": os.getenv("GUILD_SYNC_FOREVER_RULESET", "").strip(),
+}
 
 # Minimum time between uploads (prevent rapid-fire on multiple writes)
 UPLOAD_DEBOUNCE_SECONDS = 10
@@ -64,21 +76,27 @@ logging.basicConfig(
 logger = logging.getLogger("GuildSync")
 
 
+def forever_payload(export: dict) -> dict:
+    return scoped_forever_payload(export, FOREVER_SCOPE)
+
+
 class SyncWatcher(FileSystemEventHandler):
     """Watches for changes to the GuildSync SavedVariables file."""
 
     def __init__(self):
         self.last_upload_time = 0.0
         self.last_export_time = 0
+        self._file_lock = Lock()
+        self._last_forever_snapshot = None
 
     def _handle_event(self, event):
         if event.is_directory:
             return
-        filename = os.path.basename(event.src_path)
-        if filename != TARGET_FILE:
+        path = event.dest_path if event.event_type == "moved" else event.src_path
+        if os.path.basename(path) != TARGET_FILE:
             return
         logger.info("Detected %s on %s", event.event_type, TARGET_FILE)
-        self._process_file(event.src_path)
+        self._process_file(path)
 
     def on_modified(self, event):
         """WoW sometimes modifies in place."""
@@ -88,8 +106,51 @@ class SyncWatcher(FileSystemEventHandler):
         """WoW often does atomic writes: delete old file + create new one."""
         self._handle_event(event)
 
+    def on_moved(self, event):
+        """Handle a completed file renamed into the watch folder."""
+        self._handle_event(event)
+
     def _process_file(self, filepath: str):
-        """Parse the SavedVariables file and upload if there's new data."""
+        """Serialize observer notifications and the fallback poll."""
+        if not self._file_lock.acquire(blocking=False):
+            return
+        try:
+            if PROFILE == "forever":
+                self._process_forever_file(Path(filepath))
+            else:
+                self._process_retail_file(filepath)
+        finally:
+            self._file_lock.release()
+
+    def _process_forever_file(self, filepath: Path):
+        now = time.monotonic()
+        if self.last_upload_time and now - self.last_upload_time < UPLOAD_DEBOUNCE_SECONDS:
+            return
+        try:
+            time.sleep(1)
+            snapshot = filepath.read_bytes()
+            if snapshot == self._last_forever_snapshot:
+                return
+            export = LuaParser.parse(snapshot.decode("utf-8-sig"), "GuildSyncForeverDB")
+            payload = forever_payload(export.get("lastExport") or {})
+        except (OSError, ValueError, TypeError, OverflowError):
+            logger.warning("Waiting for a usable Forever notes export")
+            return
+
+        self.last_upload_time = now
+        if not self._upload(payload):
+            return
+        self._last_forever_snapshot = snapshot
+        try:
+            archive = filepath.parent / "archive"
+            archive.mkdir(exist_ok=True)
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            (archive / f"{filepath.stem}_{timestamp}.lua").write_bytes(snapshot)
+        except OSError:
+            logger.warning("Forever import completed but the export snapshot could not be archived")
+
+    def _process_retail_file(self, filepath: str):
+        """Parse and upload a legacy Retail export."""
         # Debounce: don't upload too frequently
         now = time.time()
         if now - self.last_upload_time < UPLOAD_DEBOUNCE_SECONDS:
@@ -160,9 +221,13 @@ class SyncWatcher(FileSystemEventHandler):
 
     def _upload(self, payload: dict) -> bool:
         """Upload parsed data to the guild API. Returns True on success."""
-        url = f"{API_URL}/guild-sync/addon-upload"
+        version = "/v2" if PROFILE == "forever" else ""
+        url = f"{API_URL.rstrip('/')}/guild-sync/addon-upload{version}"
 
         try:
+            options = {}
+            if PROFILE == "forever" and FOREVER_HTTP_USER:
+                options["auth"] = (FOREVER_HTTP_USER, FOREVER_HTTP_PASSWORD)
             response = httpx.post(
                 url,
                 json=payload,
@@ -171,8 +236,11 @@ class SyncWatcher(FileSystemEventHandler):
                     "Content-Type": "application/json",
                 },
                 timeout=30.0,
+                **options,
             )
 
+            if PROFILE == "forever":
+                return self._report_forever_upload(response, payload)
             if response.status_code == 200:
                 result = response.json()
                 logger.info(
@@ -192,8 +260,28 @@ class SyncWatcher(FileSystemEventHandler):
             logger.error("Cannot connect to API at %s — is the server running?", API_URL)
             return False
         except Exception as e:
-            logger.error("Upload error: %s", e, exc_info=True)
+            if PROFILE == "forever":
+                logger.error("Forever upload could not be verified: %s", type(e).__name__)
+            else:
+                logger.error("Upload error: %s", e, exc_info=True)
             return False
+
+    @staticmethod
+    def _report_forever_upload(response: httpx.Response, payload: dict) -> bool:
+        if response.status_code != 200:
+            logger.error("Forever notes upload failed (HTTP %d)", response.status_code)
+            return False
+        completed = matching_receipt(response.json(), payload)
+        if completed is None:
+            logger.warning("The website has not returned a matching completed Forever import")
+            return False
+        logger.info(
+            "Forever import completed: %d updated, %d unchanged, %d unmatched, "
+            "%d stale, %d conflicting (replay=%s)",
+            completed["updated"], completed["unchanged"], completed["unmatched"],
+            completed["stale"], completed["conflicting"], completed["replay"],
+        )
+        return True
 
     def _archive(self, filepath: str):
         """Move the uploaded file to an archive subfolder."""
@@ -212,6 +300,21 @@ class SyncWatcher(FileSystemEventHandler):
 def validate_config():
     """Validate configuration before starting."""
     errors = []
+
+    if PROFILE not in {"retail", "forever"}:
+        errors.append("GUILD_SYNC_PROFILE must be retail or forever")
+    if PROFILE == "forever":
+        if not all(FOREVER_SCOPE.values()):
+            errors.append("Forever profile requires guild, region, and ruleset")
+        target = urlparse(API_URL)
+        if target.username or target.password:
+            errors.append("Configure Forever HTTP credentials outside the API URL")
+        if bool(FOREVER_HTTP_USER) != bool(FOREVER_HTTP_PASSWORD):
+            errors.append("Set both Forever HTTP credential fields or leave both empty")
+        if target.scheme != "https" and (
+            target.scheme != "http" or target.hostname not in {"localhost", "127.0.0.1", "::1"}
+        ):
+            errors.append("Forever profile requires HTTPS or a loopback test URL")
 
     if not API_URL:
         errors.append("GUILD_SYNC_API_URL is not set")

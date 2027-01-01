@@ -19,8 +19,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import asyncpg
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import URL, make_url
-
 
 SAFE_RESTORE_DATABASE = re.compile(r"^patt_recovery_[a-z0-9_]+$")
 PROBE_TABLE = "recovery_rehearsal_probe"
@@ -270,15 +271,24 @@ async def rehearse(args: argparse.Namespace) -> dict[str, object]:
             [sys.executable, "-m", "alembic", "current", "--check-heads"],
             environment=alembic_environment,
         )
+        if len(source_heads) != 1:
+            raise RuntimeError("recovery rehearsal requires one current revision")
+        scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+        head = scripts.get_revision(source_heads[0])
+        if head is None or head.down_revision is None:
+            raise RuntimeError("current revision has no parent to rehearse")
+        parents = head.down_revision
+        if isinstance(parents, str):
+            parents = (parents,)
+        # An explicit parent rolls back a merge without choosing a relative
+        # path through it. Both branches must remain applied after the split.
         _run(
-            [sys.executable, "-m", "alembic", "downgrade", "-1"],
+            [sys.executable, "-m", "alembic", "downgrade", parents[0]],
             environment=alembic_environment,
         )
         _, _, downgraded_heads = await _fingerprint(restore_async_url)
-        if downgraded_heads == source_heads:
-            raise RuntimeError(
-                "representative downgrade did not change migration identity"
-            )
+        if downgraded_heads != sorted(parents):
+            raise RuntimeError("downgrade did not reach the immediate parent revisions")
         _run(
             [sys.executable, "-m", "alembic", "upgrade", "head"],
             environment=alembic_environment,
@@ -294,6 +304,7 @@ async def rehearse(args: argparse.Namespace) -> dict[str, object]:
             "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "fingerprint_sha256": source_digest,
             "migration_heads": source_heads,
+            "downgrade_heads": downgraded_heads,
             "restore_database": args.restore_database,
         }
     finally:

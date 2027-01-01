@@ -1,7 +1,8 @@
 # Guild Sync Companion App
 
-Watches for World of Warcraft addon exports and uploads guild roster data
-to the guild API server automatically.
+The [Windows installer](#windows-installer) runs one companion for Retail and
+Forever. The legacy Retail officer watcher below still supports its existing
+rank and officer-note workflow.
 
 ## Setup
 
@@ -43,6 +44,27 @@ Place the `.bat` file in your startup folder.
 3. This companion app detects the file change via `watchdog`
 4. It parses the Lua data and uploads it to the guild API
 5. The server processes the data and updates the identity system
+
+## Public guild notes
+
+Use the [Windows installer](#windows-installer) to pair a guild member with the
+website. One pairing authorizes the configured Retail and Forever guilds selected in Player Manager. The
+companion uses the existing `/api/guild-sync/forever-upload` path in every
+environment. Production uses the dedicated `uploads.pullallthethings.com`
+hostname. Development pairing uses the upload route on the Development site.
+
+For a controlled diagnostic on protected Development or Test, the Python watcher
+also supports the legacy Forever profile. Set `GUILD_SYNC_PROFILE=forever`,
+point `WOW_SAVED_VARIABLES_PATH` at the Forever account's SavedVariables folder,
+and supply the scoped diagnostic credentials in `.env`. The legacy POST
+`/api/guild-sync/addon-upload/v2` and its scoped status GET are disabled in
+Production.
+
+For diagnosis, `/guildsyncforever self` captures one character, and
+`/guildsyncforever export` captures readable public notes across the roster.
+The addon requests the roster directly. Its export distinguishes a fresh
+roster event from the client cache. Reload or log out to flush the
+`GuildSyncForever.lua` SavedVariables file.
 
 ## Troubleshooting
 
@@ -125,21 +147,54 @@ Officer notes are excluded.
 
 ## Windows installer
 
-Run **ForeverRosterExportSetup.exe** and select **Install**. Setup includes the
-Python runtime, copies the Forever addon, and starts the companion in the
-background at setup and at future Windows sign-ins. The installer pre-fills the
-PATT guild, US region, and Normal ruleset. Use **Browse** if WoW isn't detected.
-Windows installations with more than one WoW account need an account selection.
+Run **GuildSyncSetup.exe** (the build artifact is named
+**ForeverRosterExportSetup.exe**). Setup discovers each game folder and
+prefills the WoW account if it identifies a single account. Use **Browse** to
+correct either path. Setup uses the same account folder name in both clients
+and can install either or both games under one Windows sign-in task.
 
-Restart WoW once after installation. The JSON appears under
-`%LOCALAPPDATA%\PATT\ForeverRosterExport\forever-roster-latest.json` after a normal
-logout or game exit. Run Setup again to change the account or remove the Windows
-task and addon. Existing roster JSON and WoW saves are kept.
+1. In **Admin → Player Manager**, expand **Upload Key** for the player, check
+   each guild to include, and choose **Generate Key**. Share the code privately.
+2. In Setup, choose the issuing website environment, paste the code, confirm
+   the WoW account and game folders, and click **Install** within 24 hours.
+   Setup validates the code and fetches the guild names and identities from the
+   website during installation, including the Retail home realm. Development
+   and Production use the pairing credential.
+3. Restart each installed WoW client when ready. The addon requests the roster
+   automatically on login and saves observations on logout, game exit, or UI
+   reload. The companion routes each public note capture to the authorized
+   guild by name and verifies Retail home realm and region. The existing
+   Retail rank and officer-note pipeline uses its own addon.
+
+Forever Setup also installs the local roster exporter. A single configured
+Forever guild writes `forever-roster-latest.json` in
+`%LOCALAPPDATA%\PATT\ForeverRosterExport`. Multiple Forever guilds write one
+`forever-roster-<scope-key>.json` file each. Setup backs up an obstructing file
+or broken link at a managed addon folder before installing.
+
+The uploader validates HTTPS using the operating system's trusted certificate
+authorities and hostname checks. Windows certificate and security updates
+should be current before setup.
+
+Setup stores the installation credential in Windows Credential Manager under
+the Windows account that runs the companion. The same installer can be shared
+with other guild members. Each player can have one current shared key. Its guild grants come from Player Manager. For a replacement
+installation, revoke the current key from the owner's **Upload Key** panel in
+Player Manager, then generate a new code. Existing
+active unassigned installations can be assigned to a player there.
+
+Open `last-upload.json` for Forever or `retail-last-upload.json` for Retail in
+the companion's output folder to see the website completion time and counts for updated, unchanged, stale, and conflicting observations. Captured notes and upload activity are visible in **GuildSync Activity** below the three Player Manager columns. Verified character-to-site membership links are tracked independently. The
+receipt appears after the site's database transaction commits. If the website
+is unreachable or rate-limits a request, the watcher retries with increasing
+delays. The local JSON refresh continues. For persistent HTTP 401 responses,
+check the chosen environment and ask the Guild Leader to verify the
+installation's status before pairing again.
 
 ### Build and smoke-test on Windows
 
 ```powershell
-python -m pip install PyInstaller==6.22.3
+python -m pip install PyInstaller==6.22.3 -r companion_app/requirements.txt
 .\scripts\build-forever-roster-installer.ps1
 .\scripts\smoke-forever-roster-installer.ps1
 ```

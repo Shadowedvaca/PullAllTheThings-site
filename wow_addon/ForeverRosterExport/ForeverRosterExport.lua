@@ -53,7 +53,7 @@ local function collect(name)
         return
     end
 
-    ForeverRosterExportDB.lastExport = {
+    local snapshot = {
         version = 1,
         guildName = name,
         exportTime = GetServerTime(),
@@ -61,6 +61,19 @@ local function collect(name)
         reportedMembers = count,
         characters = rows,
     }
+    local db = ForeverRosterExportDB
+    db.lastExport = snapshot
+    db.exportsByGuild = db.exportsByGuild or {}
+    for index, saved in ipairs(db.exportsByGuild) do
+        if saved.guildName == name then
+            table.remove(db.exportsByGuild, index)
+            break
+        end
+    end
+    table.insert(db.exportsByGuild, snapshot)
+    if #db.exportsByGuild > 25 then
+        table.remove(db.exportsByGuild, 1)
+    end
     if not captured then
         captured = true
         DEFAULT_CHAT_FRAME:AddMessage("[Forever Roster Export] Roster captured. WoW saves it when you log out.")

@@ -550,6 +550,9 @@ def create_app() -> FastAPI:
     from guild_portal.api.gear_needs_routes import router as gear_needs_router
     from guild_portal.api.spec_wheel_routes import router as spec_wheel_router
 
+    from guild_portal.api.forever_upload import router as forever_upload_router
+
+    app.include_router(forever_upload_router)
     app.include_router(health_router, prefix="/api")
     app.include_router(auth_router)
     app.include_router(bnet_auth_router)
