@@ -183,7 +183,10 @@ async def test_full_roster_keeps_low_levels_and_holds_bad_snapshots(
     )
     with pytest.raises(scoped_rosters.RosterHeld, match="stale_snapshot"):
         await scoped_rosters._write_roster(
-            scoped_db, scoped_rosters.GuildScope(**dict(scope)), accepted["observed_at"], []
+            scoped_db,
+            scoped_rosters.GuildScope(**dict(scope)),
+            accepted["observed_at"],
+            [],
         )
     assert [
         r["character_name"]

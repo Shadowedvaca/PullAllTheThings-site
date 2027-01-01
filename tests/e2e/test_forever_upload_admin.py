@@ -144,7 +144,13 @@ def configured_uploads(e2e_database, monkeypatch):
 
     async def roster_members(_pool, scope_key):
         assert scope_key == "fixture"
-        return [{"character_name": "Fixture Totem", "roster_rank": 5, "ownership": "unresolved"}]
+        return [
+            {
+                "character_name": "Fixture Totem",
+                "roster_rank": 5,
+                "ownership": "unresolved",
+            }
+        ]
 
     monkeypatch.setattr(scoped_rosters, "roster_diagnostics", rosters)
     monkeypatch.setattr(scoped_rosters, "refresh_scoped_rosters", refresh_roster)
