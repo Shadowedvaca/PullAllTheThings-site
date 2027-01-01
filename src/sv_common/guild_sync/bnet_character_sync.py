@@ -259,6 +259,20 @@ async def _upsert_retail_character(
 
 
 async def sync_bnet_characters(pool, player_id: int, access_token: str) -> dict:
+    from .scoped_ownership import sync_scoped_ownership
+
+    stats = await _sync_legacy_retail_characters(pool, player_id, access_token)
+    try:
+        scoped = await sync_scoped_ownership(pool, player_id, access_token)
+    except Exception as exc:
+        logger.warning("Scoped ownership refresh failed for player %s (%s)", player_id, type(exc).__name__)
+        scoped = [{"status": "held", "reason": "ownership_unavailable"}]
+    if scoped:
+        stats["scoped_ownership"] = scoped
+    return stats
+
+
+async def _sync_legacy_retail_characters(pool, player_id: int, access_token: str) -> dict:
     """
     Fetch the character list for a player's Battle.net account and upsert
     player_characters entries with link_source='battlenet_oauth'.

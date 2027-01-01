@@ -1021,6 +1021,7 @@ class ScopedCharacterOwnership(Base):
         ForeignKey("guild_identity.battlenet_accounts.id", ondelete="CASCADE"),
     )
     verified_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    conflicted_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP(timezone=True))
 
 
 class ForeverUploadInstallation(Base):

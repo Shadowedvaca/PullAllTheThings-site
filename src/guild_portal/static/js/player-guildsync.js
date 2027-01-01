@@ -130,6 +130,48 @@ window.playerGuildSync = (() => {
             </summary><div class="pm-guildsync-unassigned">${unassigned.map(d => keyRow(d, true)).join('')}</div></details>` : '';
     }
 
+    function renderRosters() {
+        const root = document.getElementById('guildsync-rosters');
+        root.innerHTML = (data.rosters || []).map(roster => {
+            const label = roster.status === 'held' ? 'Held · ' + roster.reason.replaceAll('_', ' ')
+                : roster.observed_at ? 'Imported ' + when(roster.observed_at) : 'Awaiting first import';
+            return `<div class="pm-guildsync-device">
+                <div class="pm-guildsync-device-heading">
+                    <strong>${escHtml(guild(roster))}</strong>
+                    <span class="pm-count">${escHtml(label)}</span>
+                    <button class="btn btn-secondary btn-sm" type="button" data-guildsync-action="roster-refresh"
+                        data-scope="${escAttr(roster.scope_key)}">Refresh API roster</button>
+                    <button class="btn btn-secondary btn-sm" type="button" data-guildsync-action="roster-view"
+                        data-scope="${escAttr(roster.scope_key)}">View roster</button>
+                </div>
+                <span>${roster.members} roster members · ${roster.verified} verified · ${roster.members - roster.verified} unresolved</span>
+                <div class="pm-guildsync-table" data-roster-members aria-live="polite"></div>
+            </div>`;
+        }).join('');
+    }
+
+    async function viewRoster(scope, control) {
+        const panel = control.closest('.pm-guildsync-device').querySelector('[data-roster-members]');
+        control.disabled = true;
+        try {
+            const path = '/admin/players/guildsync/rosters/' + encodeURIComponent(scope);
+            const response = await fetch(path, {cache: 'no-store'});
+            if (!response.ok) throw new Error('API roster is unavailable.');
+            const body = await response.json();
+            const rows = body.data.map(row => `<tr><td>${escHtml(row.character_name)}</td>
+                <td>${escHtml(row.realm_slug || '—')}</td><td>${row.roster_rank}</td>
+                <td>${escHtml(row.player_name || row.ownership)}</td>
+                <td>${escHtml(when(row.ownership_verified_at))}</td></tr>`).join('');
+            panel.innerHTML = rows ? `<table class="table"><thead><tr><th>Character</th><th>Realm</th>
+                <th>Guild rank</th><th>Ownership</th><th>Verified at</th></tr></thead><tbody>${rows}</tbody></table>`
+                : '<p class="pm-reg-panel__none">No Blizzard roster imported for this guild.</p>';
+        } catch {
+            panel.textContent = 'API roster is unavailable.';
+        } finally {
+            control.disabled = false;
+        }
+    }
+
     function renderActivity() {
         const labels = {issued: 'Key generated', assigned: 'Key assigned', paired: 'Paired', revoked: 'Revoked', upload: 'Upload', failed: 'Upload failed'};
         const rows = data.activity.map(e => {
@@ -184,6 +226,7 @@ window.playerGuildSync = (() => {
             data = body.data;
             updateFilters();
             renderSummary();
+            renderRosters();
             renderActivity();
             renderNotes();
             renderPlayers();
@@ -234,6 +277,19 @@ window.playerGuildSync = (() => {
                 document.getElementById('guildsync-code-' + player)?.select();
                 showStatus('Select and copy the pairing code.', 'success');
             }
+        } else if (kind === 'roster-refresh') {
+            const path = '/admin/players/guildsync/rosters/' + encodeURIComponent(action.dataset.scope);
+            const result = await submit(path, new URLSearchParams(), action);
+            if (result) {
+                if (result.status === 'accepted') {
+                    showStatus(`Imported ${result.members} roster members.`, 'success');
+                } else {
+                    showStatus('Roster held · ' + result.reason.replaceAll('_', ' '), 'error');
+                }
+                await refresh();
+            }
+        } else if (kind === 'roster-view') {
+            await viewRoster(action.dataset.scope, action);
         } else if (kind === 'revoke') {
             if (!window.confirm('Revoke this upload key?')) return;
             if (await submit('/admin/players/guildsync/' + encodeURIComponent(device) + '/revoke', new URLSearchParams(), action)) {

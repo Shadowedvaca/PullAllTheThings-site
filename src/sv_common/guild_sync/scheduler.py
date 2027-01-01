@@ -181,6 +181,14 @@ class GuildSyncScheduler:
             misfire_grace_time=3600,
         )
 
+        self.scheduler.add_job(
+            self.run_scoped_roster_sync,
+            CronTrigger(hour="1,7,13,19", minute=15),
+            id="scoped_blizzard_roster",
+            name="Configured Retail and Forever Guild Rosters",
+            misfire_grace_time=3600,
+        )
+
         # Discord member sync: every 15 minutes
         self.scheduler.add_job(
             self.run_discord_sync,
@@ -322,6 +330,19 @@ class GuildSyncScheduler:
     def _get_audit_channel(self) -> discord.TextChannel:
         """Get the #audit-channel from the bot."""
         return self.discord_bot.get_channel(self.audit_channel_id)
+
+    async def run_scoped_roster_sync(self):
+        """Read the configured rosters without changing website or Discord rank."""
+        from guild_portal.config import get_settings
+        from .scoped_rosters import configured_roster_credentials, refresh_scoped_rosters
+
+        credentials = configured_roster_credentials(get_settings())
+        results = await refresh_scoped_rosters(self.db_pool, *credentials)
+        logger.info(
+            "Scoped Blizzard roster sync: accepted=%d held=%d",
+            sum(row["status"] == "accepted" for row in results),
+            sum(row["status"] == "held" for row in results),
+        )
 
     async def run_blizzard_sync(self):
         """Full Blizzard API sync pipeline.

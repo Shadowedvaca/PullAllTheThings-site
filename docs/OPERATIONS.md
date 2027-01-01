@@ -531,3 +531,29 @@ If something is deeply broken:
 - GitHub: https://github.com/Shadowedvaca/PullAllTheThings-site
 - Logs: `docker logs guild-portal-app-prod-1 -n 200`
 - DB: `ssh hetzner && docker exec guild-portal-db-prod-1 psql -U guild_user guild_db_prod`
+
+## Blizzard guild rosters and Battle.net ownership
+
+Use Player Manager → GuildSync Activity to refresh a configured Retail or
+Forever guild's API roster and open its character ranks. The Guild Leader's
+session is required. The protected roster endpoint is
+`/admin/players/guildsync/rosters/{scope_key}`. GET reads the accepted roster.
+POST fetches and validates a fresh provider snapshot for that scope. The
+existing upload URLs and credentials still serve the public-note path during
+the transition.
+
+The import uses Blizzard's client credentials. It verifies the configured
+guild against both the guild summary and the roster. Retail uses the guild's
+home realm and the member's own realm. Forever's actual ruleset comes from
+the guild summary. Rank and roster freshness come from a complete snapshot.
+A failed or held import keeps the last accepted data and records its reason.
+Production schedules this read-only provider sync and database refresh every
+six hours. Development and Test use manual triggers.
+
+The existing Battle.net account-link and character-refresh actions reconcile
+ownership by scoped character ID. A complete profile that omits a previously
+verified character clears the affected link. Provider failures keep the previous
+evidence. Disputed claims are visible for review and excluded from verified
+counts. Blizzard's roster may include characters the user profile omits, and
+those rows stay visible with unresolved ownership. This feed does not issue
+website or Discord rank updates.

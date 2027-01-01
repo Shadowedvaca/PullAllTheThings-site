@@ -23,7 +23,7 @@ from sv_common.db.models import (
     AuditIssue, DiscordUser, GuildRank, Player, PlayerActionLog,
     ScreenPermission, Specialization, User, WowCharacter, PlayerCharacter,
 )
-from sv_common.guild_sync import forever_installations, forever_notes
+from sv_common.guild_sync import forever_installations, forever_notes, scoped_rosters
 from sv_common.guild_sync.api.routes import get_db_pool
 from sv_common.guild_sync.retail_ranks import privileged_website_rank_level
 from sv_common.identity import members as member_service
@@ -682,7 +682,30 @@ async def admin_guildsync_data(
             pool, player_id=player_id, scope_key=scope_key
         )],
         "observations": [dict(row) for row in await forever_notes.guild_observations(pool)],
+        "rosters": await scoped_rosters.roster_diagnostics(pool, scope_key),
     })
+
+
+@router.get("/players/guildsync/rosters/{scope_key}")
+async def admin_guild_roster_members(
+    scope_key: str, request: Request,
+    db: AsyncSession = Depends(get_db), pool=Depends(get_db_pool),
+):
+    await _guildsync_admin(request, db)
+    return _guildsync_response(await scoped_rosters.roster_members(pool, scope_key))
+
+
+@router.post("/players/guildsync/rosters/{scope_key}")
+async def admin_refresh_guild_roster(
+    scope_key: str, request: Request,
+    db: AsyncSession = Depends(get_db), pool=Depends(get_db_pool),
+):
+    await _guildsync_admin(request, db)
+    credentials = scoped_rosters.configured_roster_credentials(get_settings())
+    results = await scoped_rosters.refresh_scoped_rosters(pool, *credentials, scope_key=scope_key)
+    if not results:
+        return _guildsync_response(error="Configured Retail or Forever guild not found.", status=404)
+    return _guildsync_response(results[0])
 
 
 @router.post("/players/{player_id}/guildsync/issue")

@@ -9,7 +9,7 @@ import pytest
 
 from guild_portal.config import get_settings
 from sv_common.db.models import GuildRank
-from sv_common.guild_sync import forever_installations, forever_notes
+from sv_common.guild_sync import forever_installations, forever_notes, scoped_rosters
 
 
 SCOPE = {
@@ -133,6 +133,22 @@ def configured_uploads(e2e_database, monkeypatch):
             }
         ]
 
+    async def rosters(_pool, scope_key=None):
+        return [
+            {**SCOPE, "members": 1, "verified": 0, "observed_at": None, "status": None},
+        ]
+
+    async def refresh_roster(_pool, *_credentials, scope_key):
+        assert scope_key == "fixture"
+        return [{"scope_key": scope_key, "status": "accepted", "members": 1}]
+
+    async def roster_members(_pool, scope_key):
+        assert scope_key == "fixture"
+        return [{"character_name": "Fixture Totem", "roster_rank": 5, "ownership": "unresolved"}]
+
+    monkeypatch.setattr(scoped_rosters, "roster_diagnostics", rosters)
+    monkeypatch.setattr(scoped_rosters, "refresh_scoped_rosters", refresh_roster)
+    monkeypatch.setattr(scoped_rosters, "roster_members", roster_members)
     monkeypatch.setattr(forever_installations, "installations", installations)
     monkeypatch.setattr(forever_installations, "activity", activity)
     monkeypatch.setattr(forever_installations, "issue_shared_pairing", issue)
@@ -166,6 +182,8 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
         configured_uploads.player.guild_rank = rank
         sign_in()
         assert page.goto(data_url).status == 403
+        assert page.request.get(f"{data_url}/rosters/fixture").status == 403
+        assert page.request.post(f"{data_url}/rosters/fixture").status == 403
         assert (
             page.request.post(
                 f"{live_test_url}/admin/players/2/guildsync/issue",
@@ -194,6 +212,11 @@ def test_guild_leader_manages_any_players_keys_in_player_manager(
     style = "(el) => ['fontSize','fontFamily','paddingTop','paddingBottom','borderRadius'].map(k=>getComputedStyle(el)[k])"
     assert toggle.evaluate(style) == card.locator(".pm-reg-btn").evaluate(style)
     expect(page.get_by_text("Unassigned keys (1)")).to_be_visible()
+    page.get_by_role("button", name="Refresh API roster").click()
+    expect(page.locator("#pm-status")).to_have_text("Imported 1 roster members.")
+    page.get_by_role("button", name="View roster").click()
+    api_row = page.get_by_role("row", name=re.compile("Fixture Totem"))
+    expect(api_row).to_contain_text("unresolved")
     assert page.locator(".pm-three-col + #guildsync-activity").count() == 1
 
     toggle.click()

@@ -1,6 +1,6 @@
 # PATT Database Schema
 
-> **Canonical schema reference — current through migration scoped_blizzard_identity.**
+> **Canonical schema reference — current through migration scoped_ownership_conflicts.**
 > Detailed DDL for the original core tables (migrations 0001–0044) is below.
 > Newer tables are documented in the schema overview section immediately below.
 
@@ -100,12 +100,20 @@ Forever APIs.
 - `scoped_character_ownership` links a scoped character to the Battle.net
   account that verified it. The account belongs to the platform player.
   Deleting or replacing a linked account removes its ownership evidence.
+  The scoped_ownership_conflicts revision adds an optional conflicted_at time.
+  Competing Battle.net accounts leave the existing record in dispute.
+  A disputed row never counts as verified and is retained for review until
+  the original account is unlinked or a successful refresh removes its claim.
+
+Roster attempts use guild_identity.sync_log with source scoped_roster and the
+configured scope key in rank_guild. Held attempts describe provider, completeness
+or scope failures while keeping the last accepted roster available for inspection.
 
 Downgrade raises an error if dropping the added fields or table would discard
 scoped data. Preserve the verified deployment backup for rollback. Public-note
 fields and existing Retail links are preserved.
 
-## Schema Overview (current through migration scoped_blizzard_identity)
+## Schema Overview (current through migration scoped_ownership_conflicts)
 
 Nine schemas in use. `enrichment`, `landing`, `viz`, `ref`, `config`, `log` were added during the Gear Plan Schema Overhaul (prod-v0.20.0+).
 

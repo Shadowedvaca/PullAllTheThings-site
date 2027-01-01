@@ -13,6 +13,11 @@
 - Mark historical public guild-note fields deprecated in project metadata.
 - Add scoped storage for Blizzard character name parts and IDs, observed guild
   ranks, and verified Battle.net ownership.
+- Import complete configured Retail and Forever rosters directly from Blizzard,
+  show observed ranks and unresolved ownership in Player Manager, and verify
+  player links against the connected Battle.net account.
+- Hold incomplete snapshots and disputed ownership without changing website
+  or Discord roles.
 - Verify upload HTTPS with the Windows certificate store and hostname checks.
 - Give each newly generated pairing code 24 hours for first-time use, then issue
   a revocable credential for website uploads.
@@ -41,6 +46,7 @@
   and grant one installation access to its selected guilds.
 - Apply `scoped_blizzard_identity` to prepare Retail and Forever roster and
   ownership sync. Existing guild notes and Retail links are retained.
+- Apply scoped_ownership_conflicts to retain disputes for officer review.
 - Configure the dedicated Nginx endpoint and its HTTPS hostname before
   enabling uploads. See the deployment runbook.
 

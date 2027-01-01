@@ -164,6 +164,7 @@
     <div class="pm-guildsync-content">
         <div class="pm-guildsync-summary" id="guildsync-summary">Loading GuildSync activity…</div>
         <div id="guildsync-unassigned"></div>
+        <div id="guildsync-rosters"></div>
         <div class="pm-guildsync-filters">
             <label for="guildsync-player-filter">Player</label>
             <select id="guildsync-player-filter" class="form-control">
@@ -184,7 +185,7 @@
 
 {% block scripts %}
 {% if can_manage_guildsync %}
-<script src="/static/js/player-guildsync.js?v=5"></script>
+<script src="/static/js/player-guildsync.js?v=6"></script>
 {% endif %}
 <script src="/static/js/players.js?v=2"></script>
 <script>
